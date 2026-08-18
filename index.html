@@ -7,6 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
   :root{
     --bg:#EDEEF0;
@@ -267,6 +269,7 @@
 <nav class="tabs">
   <button class="tab-btn active" data-tab="individual">Cotización individual</button>
   <button class="tab-btn" data-tab="masiva">Cotización masiva</button>
+  <button class="tab-btn" data-tab="clientes">Clientes</button>
   <button class="tab-btn" data-tab="config">Configuración</button>
 </nav>
 
@@ -331,6 +334,16 @@
 
   <!-- ===================== INDIVIDUAL ===================== -->
   <section id="panel-individual" class="panel active">
+
+    <div class="card">
+      <h2>Cliente</h2>
+      <div class="field">
+        <label for="ind-cliente">Cliente</label>
+        <select id="ind-cliente"></select>
+      </div>
+      <p id="ind-cliente-info" class="hint" style="margin-top:0;"></p>
+      <p class="hint">¿No está en la lista? Agrégalo en la pestaña <strong>Clientes</strong>.</p>
+    </div>
 
     <div class="card">
       <h2>Ruta</h2>
@@ -417,6 +430,9 @@
       <h2>Desglose</h2>
       <div id="ind-route-sign" class="route-sign"></div>
       <div id="ind-breakdown"></div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn primary" id="btn-pdf" type="button">Descargar cotización (PDF)</button>
+      </div>
     </div>
 
     <div class="card" id="ind-chofer" style="display:none; margin-top:16px;">
@@ -501,6 +517,27 @@
 
   </section>
 
+  <!-- ===================== CLIENTES ===================== -->
+  <section id="panel-clientes" class="panel">
+    <div class="card">
+      <h2>Clientes</h2>
+      <p class="hint" style="margin-top:0;">Registra aquí a tus clientes para poder seleccionarlos en la cotización individual. Sus datos se incluyen automáticamente en el PDF de la cotización.</p>
+      <div class="table-wrap">
+        <table id="clients-table">
+          <thead>
+            <tr>
+              <th>Nombre</th><th>RUT</th><th>Contacto</th><th>Email</th><th>Teléfono</th><th>Dirección</th><th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-add-client">+ Agregar cliente</button>
+      </div>
+    </div>
+  </section>
+
   <!-- ===================== CONFIGURACIÓN ===================== -->
   <section id="panel-config" class="panel">
     <div class="card">
@@ -551,6 +588,9 @@ let trucks = [
   {name:"Tractocamión simple", ton:15, m3:45, ratePerKm:1150, kmPerL:4.2, tollCategory:"BUS_CAMION_MAS_2_EJES"},
   {name:"Tractocamión doble remolque", ton:30, m3:90, ratePerKm:1450, kmPerL:3.5, tollCategory:"CAMION_CON_REMOLQUE"}
 ];
+
+let clients = [];
+let lastQuote = null;
 
 // Base de datos de peajes Chile 2026 (MOP) - nodo x categoría de vehículo, geolocalizado
 // Fuente: 37 tarifarios oficiales MOP, procesados a grafo. Ver /peajes_chile_db/README_schema.md
@@ -725,6 +765,72 @@ function populateTruckSelect(){
   if(trucks.some(t=>t.name===current)) sel.value = current;
 }
 
+// ---------------- CLIENTS TABLE ----------------
+function renderClients(){
+  const tbody = document.querySelector('#clients-table tbody');
+  tbody.innerHTML = '';
+  clients.forEach((c, i)=>{
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input class="name-input" data-i="${i}" data-f="name" value="${c.name}"></td>
+      <td><input data-i="${i}" data-f="rut" value="${c.rut||''}"></td>
+      <td><input data-i="${i}" data-f="contacto" value="${c.contacto||''}"></td>
+      <td><input data-i="${i}" data-f="email" value="${c.email||''}"></td>
+      <td><input data-i="${i}" data-f="telefono" value="${c.telefono||''}"></td>
+      <td><input data-i="${i}" data-f="direccion" value="${c.direccion||''}"></td>
+      <td><button class="rm-btn" data-i="${i}" title="Eliminar">✕</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('input').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      const i = +e.target.dataset.i, f = e.target.dataset.f;
+      clients[i][f] = e.target.value;
+      populateClientSelect();
+    });
+  });
+  tbody.querySelectorAll('.rm-btn').forEach(b=>{
+    b.addEventListener('click', e=>{
+      clients.splice(+e.target.dataset.i,1);
+      renderClients();
+      populateClientSelect();
+    });
+  });
+}
+document.getElementById('btn-add-client').addEventListener('click', ()=>{
+  clients.push({name:"Nuevo cliente", rut:"", contacto:"", email:"", telefono:"", direccion:""});
+  renderClients();
+  populateClientSelect();
+});
+
+function populateClientSelect(){
+  const sel = document.getElementById('ind-cliente');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">— Sin cliente / cotización genérica —</option>' +
+    clients.map(c=>`<option value="${c.name}">${c.name}</option>`).join('');
+  if(clients.some(c=>c.name===current)) sel.value = current;
+  updateClientInfo();
+}
+
+function getSelectedClient(){
+  const name = document.getElementById('ind-cliente').value;
+  return clients.find(c=>c.name===name) || null;
+}
+
+function updateClientInfo(){
+  const info = document.getElementById('ind-cliente-info');
+  const c = getSelectedClient();
+  if(!c){ info.textContent = ''; return; }
+  const parts = [];
+  if(c.rut) parts.push(`RUT: ${c.rut}`);
+  if(c.contacto) parts.push(`Contacto: ${c.contacto}`);
+  if(c.email) parts.push(`Email: ${c.email}`);
+  if(c.telefono) parts.push(`Tel: ${c.telefono}`);
+  if(c.direccion) parts.push(`Dirección: ${c.direccion}`);
+  info.textContent = parts.join(' · ');
+}
+document.getElementById('ind-cliente').addEventListener('change', updateClientInfo);
+
 // ---------------- GOOGLE MAPS LINK ----------------
 function updateMapsLink(){
   const o = document.getElementById('ind-origen').value.trim();
@@ -879,7 +985,123 @@ document.getElementById('btn-calcular').addEventListener('click', ()=>{
     <div class="breakdown-line total"><span>Utilidad tras pago a chofer</span><span class="val">${fmtCLP(utilidadTrasChofer)}</span></div>
   `;
   document.getElementById('ind-chofer').style.display = 'block';
+
+  lastQuote = {
+    cliente: getSelectedClient(),
+    origen: document.getElementById('ind-origen').value.trim() || '—',
+    destino: document.getElementById('ind-destino').value.trim() || '—',
+    distanciaKm, viajes, idaVuelta,
+    truck, margenPct, ivaPct,
+    r
+  };
 });
+
+// ---------------- PDF ----------------
+document.getElementById('btn-pdf').addEventListener('click', ()=>{
+  if(!lastQuote){
+    alert('Primero calcula la cotización.');
+    return;
+  }
+  generatePDF(lastQuote);
+});
+
+function generatePDF(q){
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({unit:'mm', format:'a4'});
+  const marginX = 16, pageW = 210, rightX = pageW - marginX;
+  let y = 20;
+
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(18);
+  doc.setTextColor(28,32,36);
+  doc.text('COTIZACIÓN DE TRASLADO', marginX, y);
+  y += 6;
+  doc.setDrawColor(245,166,35);
+  doc.setLineWidth(1);
+  doc.line(marginX, y, rightX, y);
+  y += 8;
+
+  doc.setFont('helvetica','normal');
+  doc.setFontSize(10);
+  doc.setTextColor(86,93,102);
+  const fecha = new Date().toLocaleDateString('es-CL', {year:'numeric', month:'long', day:'numeric'});
+  doc.text(`Fecha: ${fecha}`, marginX, y);
+  y += 10;
+
+  // Cliente
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(12);
+  doc.setTextColor(28,32,36);
+  doc.text('Cliente', marginX, y);
+  y += 6;
+  doc.setFont('helvetica','normal');
+  doc.setFontSize(10);
+  if(q.cliente){
+    const c = q.cliente;
+    doc.text(c.name, marginX, y); y += 5;
+    if(c.rut){ doc.text(`RUT: ${c.rut}`, marginX, y); y += 5; }
+    if(c.contacto){ doc.text(`Contacto: ${c.contacto}`, marginX, y); y += 5; }
+    if(c.email){ doc.text(`Email: ${c.email}`, marginX, y); y += 5; }
+    if(c.telefono){ doc.text(`Teléfono: ${c.telefono}`, marginX, y); y += 5; }
+    if(c.direccion){ doc.text(`Dirección: ${c.direccion}`, marginX, y); y += 5; }
+  } else {
+    doc.text('Cotización genérica (sin cliente asignado)', marginX, y); y += 5;
+  }
+  y += 4;
+
+  // Ruta
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(12);
+  doc.text('Ruta', marginX, y);
+  y += 6;
+  doc.setFont('helvetica','normal');
+  doc.setFontSize(10);
+  doc.text(`${q.origen}  ->  ${q.destino}`, marginX, y); y += 5;
+  doc.text(`Camión: ${q.truck.name}`, marginX, y); y += 5;
+  doc.text(`Distancia: ${q.distanciaKm} km (${q.idaVuelta?'ida y vuelta':'solo ida'})  ·  Viajes: ${q.viajes}`, marginX, y); y += 9;
+
+  // Desglose
+  const rows = [
+    ['Tarifa base', fmtCLP(q.r.costoBase)],
+    [`Combustible (${q.r.litros.toFixed(1)} L)`, fmtCLP(q.r.costoCombustible)],
+    ['Peaje', fmtCLP(q.r.costoPeaje)],
+    [`Subtotal + margen (${q.margenPct}%)`, fmtCLP(q.r.subtotalConMargen)],
+    [`Neto (${q.viajes} viaje${q.viajes>1?'s':''})`, fmtCLP(q.r.neto)],
+    [`IVA (${q.r.ivaPct}%)`, fmtCLP(q.r.ivaMonto)],
+  ];
+  doc.autoTable({
+    startY: y,
+    margin: {left: marginX, right: marginX},
+    head: [['Concepto','Monto']],
+    body: rows,
+    theme: 'plain',
+    styles: {fontSize:10, cellPadding:2},
+    headStyles: {fillColor:[28,32,36], textColor:255, fontStyle:'bold'},
+    columnStyles: {1:{halign:'right'}}
+  });
+
+  let finalY = doc.lastAutoTable.finalY + 6;
+  doc.setDrawColor(28,32,36);
+  doc.setLineWidth(0.6);
+  doc.line(marginX, finalY, rightX, finalY);
+  finalY += 8;
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(14);
+  doc.setTextColor(28,32,36);
+  doc.text('TOTAL', marginX, finalY);
+  doc.setFontSize(16);
+  doc.setTextColor(46,110,126);
+  doc.text(fmtCLP(q.r.total), rightX, finalY, {align:'right'});
+
+  finalY += 12;
+  doc.setFont('helvetica','normal');
+  doc.setFontSize(8);
+  doc.setTextColor(86,93,102);
+  doc.text('Cotización generada por Cotizador de Traslados. Valores referenciales, sujetos a confirmación de ruta y peajes.', marginX, finalY);
+
+  const clienteSlug = q.cliente ? q.cliente.name.trim().replace(/[^a-z0-9]+/gi,'_').toLowerCase() : 'generica';
+  doc.save(`cotizacion_${clienteSlug}_${Date.now()}.pdf`);
+}
 
 // ---------------- BATCH: PLANTILLA ----------------
 document.getElementById('btn-plantilla').addEventListener('click', ()=>{
@@ -1075,6 +1297,8 @@ document.getElementById('btn-exportar').addEventListener('click', ()=>{
 // ---------------- INIT ----------------
 renderTrucks();
 populateTruckSelect();
+renderClients();
+populateClientSelect();
 updateMapsLink();
 </script>
 
