@@ -137,6 +137,51 @@
   }
   .row2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
   .hint{font-size:12px; color:var(--ink-soft); margin-top:4px;}
+
+  .autocomplete{position:relative;}
+  .autocomplete-list{
+    display:none;
+    position:absolute;
+    top:calc(100% + 4px);
+    left:0;
+    right:0;
+    z-index:40;
+    background:#fff;
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    box-shadow:0 6px 16px rgba(28,32,36,0.14);
+    max-height:220px;
+    overflow-y:auto;
+  }
+  .autocomplete-item{
+    padding:9px 11px;
+    font-size:14px;
+    cursor:pointer;
+    border-bottom:1px solid var(--border);
+  }
+  .autocomplete-item:last-child{border-bottom:none;}
+  .autocomplete-item:hover, .autocomplete-item.active{
+    background:var(--accent);
+    color:var(--accent-ink);
+  }
+  .autocomplete-item mark{
+    background:transparent;
+    color:inherit;
+    font-weight:700;
+  }
+
+  .map-reset-btn{
+    background:#fff;
+    width:30px;
+    height:30px;
+    line-height:30px;
+    text-align:center;
+    font-size:15px;
+    cursor:pointer;
+    border:none;
+    display:block;
+  }
+  .map-reset-btn:hover{background:var(--bg);}
   .hint a{color:var(--data);}
 
   .btn{
@@ -644,13 +689,15 @@
 
     <div class="card">
       <h2>Ruta</h2>
-      <div class="field">
+      <div class="field autocomplete">
         <label for="ind-origen">Origen</label>
-        <input id="ind-origen" type="text" value="Santiago" list="chile-cities" autocomplete="off">
+        <input id="ind-origen" type="text" value="Santiago" autocomplete="off">
+        <div id="ind-origen-list" class="autocomplete-list"></div>
       </div>
-      <div class="field">
+      <div class="field autocomplete">
         <label for="ind-destino">Destino</label>
-        <input id="ind-destino" type="text" placeholder="Ej: La Serena" list="chile-cities" autocomplete="off">
+        <input id="ind-destino" type="text" placeholder="Ej: La Serena" autocomplete="off">
+        <div id="ind-destino-list" class="autocomplete-list"></div>
       </div>
       <div class="btn-row">
         <a id="ind-maps-link" class="btn ghost" target="_blank" rel="noopener">Ver ruta en Google Maps ↗</a>
@@ -669,7 +716,8 @@
         <button class="btn ghost" id="btn-auto-distancia" type="button">Calcular distancia y peajes automáticamente</button>
         <span id="ind-distancia-status" class="hint"></span>
       </div>
-      <div id="ind-map" style="height:280px; border-radius:var(--radius); overflow:hidden; border:1px solid var(--border); margin-top:14px; display:none;"></div>
+      <div id="ind-map" style="height:340px; border-radius:var(--radius); overflow:hidden; border:1px solid var(--border); margin-top:14px; display:none;"></div>
+      <p class="hint" id="ind-map-hint" style="display:none;">Mapa interactivo: arrastra para mover, usa la rueda del mouse o los botones +/- para hacer zoom. El botón ⤢ vuelve a centrar la ruta.</p>
     </div>
 
     <div class="card">
@@ -986,20 +1034,40 @@ async function ensureRouteCoords(origenTxt, destinoTxt){
   return info.coords;
 }
 
-// Dibuja/actualiza el mapa Leaflet (sin interacción, solo vista) con la polilínea de la ruta.
+// Control Leaflet para volver a centrar la ruta tras hacer zoom/pan manual.
+const MapResetControl = L.Control.extend({
+  options:{position:'topleft'},
+  onAdd:function(){
+    const btn = L.DomUtil.create('button', 'leaflet-bar map-reset-btn');
+    btn.type = 'button';
+    btn.title = 'Centrar ruta';
+    btn.innerHTML = '⤢';
+    L.DomEvent.disableClickPropagation(btn);
+    L.DomEvent.on(btn, 'click', ()=>{
+      if(indMapPolyline) indMap.fitBounds(indMapPolyline.getBounds(), {padding:[24,24]});
+    });
+    return btn;
+  }
+});
+
+// Dibuja/actualiza el mapa Leaflet interactivo (zoom, arrastre) con la polilínea de la ruta.
 // Devuelve una promesa que se resuelve cuando las tiles visibles terminaron de cargar (o tras un timeout de respaldo).
 function renderRouteMap(coords, origenTxt, destinoTxt){
   const mapDiv = document.getElementById('ind-map');
   mapDiv.style.display = 'block';
+  const mapHint = document.getElementById('ind-map-hint');
+  if(mapHint) mapHint.style.display = 'block';
 
   if(!indMap){
     indMap = L.map('ind-map', {
-      zoomControl:false, dragging:false, scrollWheelZoom:false,
-      doubleClickZoom:false, boxZoom:false, keyboard:false, touchZoom:false, tap:false, attributionControl:false
+      zoomControl:true, dragging:true, scrollWheelZoom:true,
+      doubleClickZoom:true, boxZoom:true, keyboard:true, touchZoom:true, tap:true, attributionControl:true
     });
     indTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      subdomains:'abcd', maxZoom:19, crossOrigin:true
+      subdomains:'abcd', maxZoom:19, crossOrigin:true,
+      attribution:'&copy; <a href="https://carto.com/attributions">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(indMap);
+    new MapResetControl().addTo(indMap);
   }
 
   if(indMapPolyline){ indMap.removeLayer(indMapPolyline); indMapPolyline = null; }
@@ -1029,11 +1097,20 @@ function renderRouteMap(coords, origenTxt, destinoTxt){
 function captureMapImage(){
   const mapDiv = document.getElementById('ind-map');
   if(!indMap || mapDiv.style.display === 'none') return Promise.resolve(null);
-  return html2canvas(mapDiv, {useCORS:true, logging:false}).then(canvas=>({
-    dataUrl: canvas.toDataURL('image/jpeg', 0.85),
-    width: canvas.width,
-    height: canvas.height
-  })).catch(()=>null);
+  // Oculta los botones de zoom/centrar (no la atribución del mapa, que debe permanecer visible) para la imagen del PDF.
+  const topControls = mapDiv.querySelectorAll('.leaflet-top');
+  topControls.forEach(el=>{ el.dataset.prevDisplay = el.style.display; el.style.display = 'none'; });
+  return html2canvas(mapDiv, {useCORS:true, logging:false}).then(canvas=>{
+    topControls.forEach(el=>{ el.style.display = el.dataset.prevDisplay || ''; });
+    return {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.85),
+      width: canvas.width,
+      height: canvas.height
+    };
+  }).catch(()=>{
+    topControls.forEach(el=>{ el.style.display = el.dataset.prevDisplay || ''; });
+    return null;
+  });
 }
 
 // ---------------- PEAJES AUTOMÁTICOS (base de datos MOP) ----------------
@@ -1697,12 +1774,90 @@ document.getElementById('btn-exportar').addEventListener('click', ()=>{
   XLSX.writeFile(wb, "cotizacion_traslados.xlsx");
 });
 
+// ---------------- AUTOCOMPLETADO DE COMUNAS ----------------
+const CHILE_COMUNAS = Array.from(document.querySelectorAll('#chile-cities option')).map(o=>o.value);
+
+function escapeHtml(str){
+  return String(str).replace(/[&<>"']/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+// Autocompletado propio (reemplaza el <datalist> nativo) con navegación por teclado y resaltado del texto coincidente.
+function setupAutocomplete(inputId, listId){
+  const input = document.getElementById(inputId);
+  const listEl = document.getElementById(listId);
+  let matches = [];
+  let activeIndex = -1;
+
+  function close(){
+    listEl.style.display = 'none';
+    listEl.innerHTML = '';
+    matches = [];
+    activeIndex = -1;
+  }
+
+  function highlight(name, q){
+    const idx = name.toLowerCase().indexOf(q.toLowerCase());
+    if(idx === -1) return escapeHtml(name);
+    return escapeHtml(name.slice(0, idx)) + '<mark>' + escapeHtml(name.slice(idx, idx + q.length)) + '</mark>' + escapeHtml(name.slice(idx + q.length));
+  }
+
+  function setActive(i){
+    const children = Array.from(listEl.children);
+    children.forEach((c, idx)=>c.classList.toggle('active', idx === i));
+    if(i >= 0 && children[i]) children[i].scrollIntoView({block:'nearest'});
+    activeIndex = i;
+  }
+
+  function open(q){
+    const norm = q.trim().toLowerCase();
+    if(!norm){ close(); return; }
+    const starts = [];
+    const contains = [];
+    for(const c of CHILE_COMUNAS){
+      const cl = c.toLowerCase();
+      if(cl.startsWith(norm)) starts.push(c);
+      else if(cl.includes(norm)) contains.push(c);
+    }
+    matches = [...starts, ...contains].slice(0, 8);
+    if(!matches.length){ close(); return; }
+    listEl.innerHTML = matches.map(m=>`<div class="autocomplete-item">${highlight(m, q)}</div>`).join('');
+    listEl.style.display = 'block';
+    activeIndex = -1;
+  }
+
+  function select(value){
+    input.value = value;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    close();
+  }
+
+  input.addEventListener('input', ()=>open(input.value));
+  input.addEventListener('focus', ()=>{ if(input.value.trim()) open(input.value); });
+  input.addEventListener('blur', ()=>setTimeout(close, 150)); // el delay permite que el click en un ítem se registre antes de cerrar
+  input.addEventListener('keydown', (e)=>{
+    if(listEl.style.display !== 'block' || !matches.length) return;
+    if(e.key === 'ArrowDown'){ e.preventDefault(); setActive(Math.min(activeIndex + 1, matches.length - 1)); }
+    else if(e.key === 'ArrowUp'){ e.preventDefault(); setActive(Math.max(activeIndex - 1, 0)); }
+    else if(e.key === 'Enter'){ if(activeIndex >= 0){ e.preventDefault(); select(matches[activeIndex]); } }
+    else if(e.key === 'Escape'){ close(); }
+  });
+  listEl.addEventListener('mousedown', (e)=>{
+    const item = e.target.closest('.autocomplete-item');
+    if(!item) return;
+    e.preventDefault();
+    const idx = Array.from(listEl.children).indexOf(item);
+    select(matches[idx]);
+  });
+}
+
 // ---------------- INIT ----------------
 renderTrucks();
 populateTruckSelect();
 renderClients();
 populateClientSelect();
 updateMapsLink();
+setupAutocomplete('ind-origen', 'ind-origen-list');
+setupAutocomplete('ind-destino', 'ind-destino-list');
 </script>
 
 </body>
