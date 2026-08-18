@@ -267,7 +267,7 @@
 <nav class="tabs">
   <button class="tab-btn active" data-tab="individual">Cotización individual</button>
   <button class="tab-btn" data-tab="masiva">Cotización masiva</button>
-  <button class="tab-btn" data-tab="camiones">Camiones</button>
+  <button class="tab-btn" data-tab="config">Configuración</button>
 </nav>
 
 <datalist id="chile-cities">
@@ -419,6 +419,12 @@
       <div id="ind-breakdown"></div>
     </div>
 
+    <div class="card" id="ind-chofer" style="display:none; margin-top:16px;">
+      <h2>Costo chofer</h2>
+      <p class="hint" style="margin-top:0;">Costo interno, no se suma al total cobrado al cliente. Ajusta los valores en Configuración → Chofer.</p>
+      <div id="ind-chofer-breakdown"></div>
+    </div>
+
   </section>
 
   <!-- ===================== MASIVA ===================== -->
@@ -475,6 +481,7 @@
             <tr>
               <th>Origen</th><th>Destino</th><th>Camión</th><th>Viajes</th>
               <th>Km</th><th>Estado</th><th>Peajes detectados</th><th>Neto</th><th>IVA</th><th>Total</th>
+              <th>Pago chofer</th><th>Comisión chofer</th><th>Utilidad chofer</th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -484,6 +491,7 @@
         <span>Total lote</span>
         <span class="val" id="masiva-total">$0</span>
       </div>
+      <div class="breakdown-line"><span>Utilidad total tras pago a chofer</span><span class="val mono" id="masiva-utilidad-chofer">$0</span></div>
       <div class="btn-row">
         <button class="btn ghost" id="btn-auto-distancias-lote" type="button">Calcular distancias y peajes faltantes</button>
         <button class="btn primary" id="btn-exportar">Descargar cotización (Excel)</button>
@@ -493,8 +501,8 @@
 
   </section>
 
-  <!-- ===================== CAMIONES ===================== -->
-  <section id="panel-camiones" class="panel">
+  <!-- ===================== CONFIGURACIÓN ===================== -->
+  <section id="panel-config" class="panel">
     <div class="card">
       <h2>Catálogo de camiones</h2>
       <p class="hint" style="margin-top:0;">Define capacidad, tarifa base por km, rendimiento (km por litro) y categoría de peaje de cada tipo. Estos valores alimentan ambas cotizaciones. La categoría de peaje determina la tarifa MOP que se cobra en cada pórtico detectado automáticamente en la ruta.</p>
@@ -510,6 +518,21 @@
       </div>
       <div class="btn-row">
         <button class="btn ghost" id="btn-add-truck">+ Agregar tipo de camión</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Chofer</h2>
+      <p class="hint" style="margin-top:0;">Pago al chofer por viaje y comisión sobre el neto de cada cotización. Son costos internos: no se suman al total cobrado al cliente, se muestran como referencia para ver la utilidad después de pagar al chofer.</p>
+      <div class="row2">
+        <div class="field">
+          <label for="chofer-pago-viaje">Pago por viaje ($)</label>
+          <input id="chofer-pago-viaje" type="number" min="0" step="500" value="18000">
+        </div>
+        <div class="field">
+          <label for="chofer-comision-pct">Comisión sobre neto (%)</label>
+          <input id="chofer-comision-pct" type="number" min="0" step="1" value="10">
+        </div>
       </div>
     </div>
   </section>
@@ -841,6 +864,21 @@ document.getElementById('btn-calcular').addEventListener('click', ()=>{
     <div class="breakdown-line total"><span>Total</span><span class="val">${fmtCLP(r.total)}</span></div>
   `;
   document.getElementById('ind-resultado').style.display = 'block';
+
+  const pagoPorViaje = parseFloat(document.getElementById('chofer-pago-viaje').value)||0;
+  const comisionPct = parseFloat(document.getElementById('chofer-comision-pct').value)||0;
+  const pagoChoferTotal = pagoPorViaje * viajes;
+  const comisionChoferTotal = r.neto * (comisionPct/100);
+  const costoChoferTotal = pagoChoferTotal + comisionChoferTotal;
+  const utilidadTrasChofer = r.neto - costoChoferTotal;
+
+  document.getElementById('ind-chofer-breakdown').innerHTML = `
+    <div class="breakdown-line"><span>Pago por viaje (${viajes} × ${fmtCLP(pagoPorViaje)})</span><span class="val mono">${fmtCLP(pagoChoferTotal)}</span></div>
+    <div class="breakdown-line"><span>Comisión (${comisionPct}% del neto)</span><span class="val mono">${fmtCLP(comisionChoferTotal)}</span></div>
+    <div class="breakdown-line"><span>Costo chofer total</span><span class="val mono">${fmtCLP(costoChoferTotal)}</span></div>
+    <div class="breakdown-line total"><span>Utilidad tras pago a chofer</span><span class="val">${fmtCLP(utilidadTrasChofer)}</span></div>
+  `;
+  document.getElementById('ind-chofer').style.display = 'block';
 });
 
 // ---------------- BATCH: PLANTILLA ----------------
@@ -878,6 +916,8 @@ function processBatch(rows){
   const precioDiesel = parseFloat(document.getElementById('masiva-precio-diesel').value)||0;
   const margenPct = parseFloat(document.getElementById('masiva-margen').value)||0;
   const ivaPct = document.getElementById('masiva-iva').checked ? (parseFloat(document.getElementById('masiva-iva-pct').value)||0) : 0;
+  const pagoPorViaje = parseFloat(document.getElementById('chofer-pago-viaje').value)||0;
+  const comisionPct = parseFloat(document.getElementById('chofer-comision-pct').value)||0;
 
   batchRows = rows.map(row=>{
     const origen = String(row.Origen||"").trim();
@@ -894,10 +934,18 @@ function processBatch(rows){
     else if(distanciaKm<=0) error = "Falta distancia";
 
     let result = null;
+    let chofer = null;
     if(!error){
       result = calcQuote({distanciaKm, viajes, truck, precioDiesel, margenPct, peaje, idaVuelta:false, ivaPct});
+      const pagoChoferTotal = pagoPorViaje * viajes;
+      const comisionChoferTotal = result.neto * (comisionPct/100);
+      chofer = {
+        pagoChoferTotal,
+        comisionChoferTotal,
+        utilidadTrasChofer: result.neto - pagoChoferTotal - comisionChoferTotal
+      };
     }
-    return {origen, destino, tipoCamion, viajes, distanciaKm, peaje, peajeDetalle, error, result};
+    return {origen, destino, tipoCamion, viajes, distanciaKm, peaje, peajeDetalle, error, result, chofer};
   });
 
   renderBatch();
@@ -907,10 +955,12 @@ function renderBatch(){
   const tbody = document.querySelector('#masiva-table tbody');
   tbody.innerHTML = '';
   let totalLote = 0;
+  let utilidadLote = 0;
   batchRows.forEach(r=>{
     const tr = document.createElement('tr');
     const total = r.result ? r.result.total : 0;
     totalLote += total;
+    if(r.chofer) utilidadLote += r.chofer.utilidadTrasChofer;
     tr.innerHTML = `
       <td>${r.origen}</td>
       <td>${r.destino}</td>
@@ -922,10 +972,14 @@ function renderBatch(){
       <td class="mono">${r.result ? fmtCLP(r.result.neto) : '—'}</td>
       <td class="mono">${r.result ? fmtCLP(r.result.ivaMonto) : '—'}</td>
       <td class="mono">${r.result ? fmtCLP(r.result.total) : '—'}</td>
+      <td class="mono">${r.chofer ? fmtCLP(r.chofer.pagoChoferTotal) : '—'}</td>
+      <td class="mono">${r.chofer ? fmtCLP(r.chofer.comisionChoferTotal) : '—'}</td>
+      <td class="mono">${r.chofer ? fmtCLP(r.chofer.utilidadTrasChofer) : '—'}</td>
     `;
     tbody.appendChild(tr);
   });
   document.getElementById('masiva-total').textContent = fmtCLP(totalLote);
+  document.getElementById('masiva-utilidad-chofer').textContent = fmtCLP(utilidadLote);
   document.getElementById('masiva-resultado').style.display = 'block';
 }
 
@@ -942,7 +996,7 @@ dropZone.addEventListener('drop', e=>{
 });
 
 // recalc batch if global params change after upload
-['masiva-precio-diesel','masiva-margen','masiva-iva','masiva-iva-pct'].forEach(id=>{
+['masiva-precio-diesel','masiva-margen','masiva-iva','masiva-iva-pct','chofer-pago-viaje','chofer-comision-pct'].forEach(id=>{
   document.getElementById(id).addEventListener('change', ()=>{
     if(batchRows.length) processBatch(batchRows.map(r=>({
       Origen:r.origen, Destino:r.destino, Tipo_Camion:r.tipoCamion,
@@ -995,20 +1049,24 @@ document.getElementById('btn-auto-distancias-lote').addEventListener('click', as
 });
 
 document.getElementById('btn-exportar').addEventListener('click', ()=>{
-  const headers = ["Origen","Destino","Tipo_Camion","Cantidad_Viajes","Distancia_KM","Peaje_CLP","Peajes_Detectados","Estado","Neto_CLP","IVA_CLP","Total_CLP"];
+  const headers = ["Origen","Destino","Tipo_Camion","Cantidad_Viajes","Distancia_KM","Peaje_CLP","Peajes_Detectados","Estado","Neto_CLP","IVA_CLP","Total_CLP","Pago_Chofer_CLP","Comision_Chofer_CLP","Utilidad_Tras_Chofer_CLP"];
   const aoa = [headers, ...batchRows.map(r=>[
     r.origen, r.destino, r.tipoCamion, r.viajes, r.distanciaKm, r.peaje, r.peajeDetalle || "",
     r.error || "OK",
     r.result ? Math.round(r.result.neto) : "",
     r.result ? Math.round(r.result.ivaMonto) : "",
-    r.result ? Math.round(r.result.total) : ""
+    r.result ? Math.round(r.result.total) : "",
+    r.chofer ? Math.round(r.chofer.pagoChoferTotal) : "",
+    r.chofer ? Math.round(r.chofer.comisionChoferTotal) : "",
+    r.chofer ? Math.round(r.chofer.utilidadTrasChofer) : ""
   ])];
   const totalLote = batchRows.reduce((s,r)=> s + (r.result?r.result.total:0), 0);
+  const utilidadLote = batchRows.reduce((s,r)=> s + (r.chofer?r.chofer.utilidadTrasChofer:0), 0);
   aoa.push([]);
-  aoa.push(["","","","","","","","","","TOTAL LOTE", Math.round(totalLote)]);
+  aoa.push(["","","","","","","","","","TOTAL LOTE", Math.round(totalLote), "", "UTILIDAD TRAS CHOFER", Math.round(utilidadLote)]);
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [{wch:16},{wch:16},{wch:26},{wch:14},{wch:12},{wch:12},{wch:30},{wch:12},{wch:14},{wch:14},{wch:14}];
+  ws['!cols'] = [{wch:16},{wch:16},{wch:26},{wch:14},{wch:12},{wch:12},{wch:30},{wch:12},{wch:14},{wch:14},{wch:14},{wch:16},{wch:18},{wch:20}];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Cotizacion");
   XLSX.writeFile(wb, "cotizacion_traslados.xlsx");
