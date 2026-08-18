@@ -971,12 +971,17 @@ const geocodeCache = {};
 async function geocode(place){
   const key = place.trim().toLowerCase();
   if(geocodeCache[key]) return geocodeCache[key];
-  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=cl&q=${encodeURIComponent(place + ', Chile')}`;
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=cl&q=${encodeURIComponent(place + ', Chile')}`;
   const resp = await fetch(url, {headers:{'Accept':'application/json'}});
   if(!resp.ok) throw new Error('geocode');
   const data = await resp.json();
   if(!data.length) return null;
-  const result = {lat:parseFloat(data[0].lat), lon:parseFloat(data[0].lon), display:data[0].display_name};
+  // Prioriza resultados a nivel de comuna/ciudad (boundary administrativo o "place") sobre calles, poblados
+  // menores u otros elementos que puedan compartir el mismo nombre (ej: "San Bernardo" también es una calle
+  // en Santiago Centro, y sin este filtro Nominatim a veces la devuelve antes que la comuna real).
+  const isAdminOrPlace = r => (r.class === 'boundary' && r.type === 'administrative') || r.class === 'place';
+  const best = data.find(isAdminOrPlace) || data[0];
+  const result = {lat:parseFloat(best.lat), lon:parseFloat(best.lon), display:best.display_name};
   geocodeCache[key] = result;
   return result;
 }
@@ -1063,7 +1068,9 @@ function renderRouteMap(coords, origenTxt, destinoTxt){
       zoomControl:true, dragging:true, scrollWheelZoom:true,
       doubleClickZoom:true, boxZoom:true, keyboard:true, touchZoom:true, tap:true, attributionControl:true
     });
-    indTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    // Estilo Positron: etiquetas pequeñas y fondo sobrio para que la ruta (línea naranja) se distinga con claridad
+    // (con el estilo Voyager, a este nivel de zoom, los nombres de ciudad/región salen enormes y tapan las calles).
+    indTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
       subdomains:'abcd', maxZoom:19, crossOrigin:true,
       attribution:'&copy; <a href="https://carto.com/attributions">CARTO</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(indMap);
