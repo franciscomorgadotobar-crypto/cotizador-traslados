@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cotizador de Traslados</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#EDEEF0;
+    --surface:#FFFFFF;
+    --ink:#1C2024;
+    --ink-soft:#565D66;
+    --accent:#F5A623;
+    --accent-ink:#1C2024;
+    --data:#2E6E7E;
+    --border:#D4D6DA;
+    --danger:#C1442D;
+    --ok:#2E7D5B;
+    --radius:4px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .display{font-family:'Barlow Condensed',sans-serif; font-weight:800; letter-spacing:0.01em;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+
+  /* ---- Header ---- */
+  header.top{
+    background:var(--ink);
+    color:#fff;
+    padding:22px 20px 18px;
+  }
+  header.top .eyebrow{
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:0.14em;
+    color:var(--accent);
+    font-weight:600;
+    margin:0 0 4px;
+  }
+  header.top h1{
+    font-size:clamp(28px,6vw,42px);
+    line-height:0.95;
+    margin:0;
+    text-transform:uppercase;
+  }
+  .route-strip{
+    height:6px;
+    background-image:repeating-linear-gradient(90deg,var(--accent) 0 22px, transparent 22px 40px);
+    margin-top:16px;
+  }
+
+  /* ---- Nav ---- */
+  nav.tabs{
+    display:flex;
+    background:var(--surface);
+    border-bottom:1px solid var(--border);
+    overflow-x:auto;
+  }
+  nav.tabs button{
+    flex:1 0 auto;
+    padding:14px 16px;
+    border:none;
+    background:none;
+    font-family:'Barlow Condensed',sans-serif;
+    font-weight:700;
+    font-size:16px;
+    text-transform:uppercase;
+    letter-spacing:0.03em;
+    color:var(--ink-soft);
+    cursor:pointer;
+    border-bottom:3px solid transparent;
+    white-space:nowrap;
+  }
+  nav.tabs button.active{
+    color:var(--ink);
+    border-bottom-color:var(--accent);
+  }
+
+  main{max-width:920px; margin:0 auto; padding:20px 16px 60px;}
+  .panel{display:none;}
+  .panel.active{display:block;}
+
+  .card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:20px;
+    margin-bottom:16px;
+  }
+  .card h2{
+    font-family:'Barlow Condensed',sans-serif;
+    text-transform:uppercase;
+    font-size:20px;
+    font-weight:700;
+    margin:0 0 14px;
+    letter-spacing:0.02em;
+    border-left:4px solid var(--accent);
+    padding-left:10px;
+  }
+  .field{margin-bottom:12px;}
+  .field label{
+    display:block;
+    font-size:12px;
+    font-weight:600;
+    color:var(--ink-soft);
+    text-transform:uppercase;
+    letter-spacing:0.04em;
+    margin-bottom:5px;
+  }
+  .field input, .field select{
+    width:100%;
+    padding:10px 11px;
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    font-family:'Inter',sans-serif;
+    font-size:15px;
+    background:#fff;
+    color:var(--ink);
+  }
+  .field input:focus, .field select:focus{
+    outline:2px solid var(--data);
+    outline-offset:1px;
+  }
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+  .hint{font-size:12px; color:var(--ink-soft); margin-top:4px;}
+  .hint a{color:var(--data);}
+
+  .btn{
+    display:inline-block;
+    padding:11px 18px;
+    border-radius:var(--radius);
+    border:1px solid var(--ink);
+    background:var(--ink);
+    color:#fff;
+    font-family:'Barlow Condensed',sans-serif;
+    font-weight:700;
+    font-size:16px;
+    text-transform:uppercase;
+    letter-spacing:0.03em;
+    cursor:pointer;
+    text-decoration:none;
+  }
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:var(--accent-ink);}
+  .btn.ghost{background:transparent; color:var(--ink); border-color:var(--border);}
+  .btn:disabled{opacity:0.45; cursor:not-allowed;}
+  .btn-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:6px;}
+
+  /* Route sign */
+  .route-sign{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    background:var(--ink);
+    color:#fff;
+    border-radius:var(--radius);
+    padding:12px 14px;
+    font-family:'Barlow Condensed',sans-serif;
+    font-weight:700;
+    font-size:18px;
+    text-transform:uppercase;
+    margin-bottom:16px;
+    border:2px solid var(--accent);
+  }
+  .route-sign .arrow{color:var(--accent); font-size:20px;}
+
+  /* Breakdown */
+  .breakdown-line{
+    display:flex;
+    justify-content:space-between;
+    padding:9px 0;
+    border-bottom:1px dashed var(--border);
+    font-size:15px;
+  }
+  .breakdown-line .val{font-family:'JetBrains Mono',monospace; font-weight:500;}
+  .breakdown-line.total{
+    border-bottom:none;
+    border-top:2px solid var(--ink);
+    margin-top:6px;
+    padding-top:12px;
+    font-weight:700;
+    font-size:18px;
+  }
+  .breakdown-line.total .val{color:var(--data); font-size:20px; font-weight:700;}
+
+  /* Trucks table */
+  table{width:100%; border-collapse:collapse; font-size:14px;}
+  th{
+    text-align:left;
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:0.04em;
+    color:var(--ink-soft);
+    padding:6px 8px;
+    border-bottom:2px solid var(--ink);
+  }
+  td{padding:6px 8px; border-bottom:1px solid var(--border); vertical-align:middle;}
+  td input{
+    width:100%;
+    padding:6px 7px;
+    border:1px solid var(--border);
+    border-radius:3px;
+    font-family:'JetBrains Mono',monospace;
+    font-size:13px;
+  }
+  td input.name-input{font-family:'Inter',sans-serif;}
+  .rm-btn{
+    background:none; border:none; color:var(--danger); cursor:pointer; font-size:18px; line-height:1;
+  }
+  .table-wrap{overflow-x:auto;}
+
+  /* Batch */
+  .drop{
+    border:2px dashed var(--border);
+    border-radius:var(--radius);
+    padding:26px 16px;
+    text-align:center;
+    color:var(--ink-soft);
+    font-size:14px;
+  }
+  .drop.dragover{border-color:var(--accent); background:#FFF7EA;}
+  .status-badge{
+    display:inline-block;
+    font-size:11px;
+    font-weight:700;
+    text-transform:uppercase;
+    padding:2px 7px;
+    border-radius:3px;
+  }
+  .status-badge.ok{background:#E4F3EC; color:var(--ok);}
+  .status-badge.err{background:#FBE7E2; color:var(--danger);}
+
+  footer.note{
+    max-width:920px; margin:0 auto; padding:0 16px 40px;
+    font-size:12px; color:var(--ink-soft);
+  }
+
+  .toll-row{
+    display:flex; align-items:center; gap:10px;
+    padding:8px 4px; border-bottom:1px solid var(--border);
+    font-size:14px;
+  }
+  .toll-row input[type=checkbox]{width:auto; flex:0 0 auto;}
+  .toll-row .toll-name{flex:1 1 auto;}
+  .toll-row .toll-name small{display:block; color:var(--ink-soft); font-size:11px;}
+  .toll-row .toll-dist{flex:0 0 auto; font-size:11px; color:var(--ink-soft); width:60px; text-align:right;}
+  .toll-row .toll-amt{flex:0 0 auto; font-family:'JetBrains Mono',monospace; width:80px; text-align:right;}
+  .toll-row.not-matched{opacity:0.6;}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <p class="eyebrow">Transporte de carga &middot; Santiago &rarr; Regiones</p>
+  <h1 class="display">Cotizador de Traslados</h1>
+  <div class="route-strip"></div>
+</header>
+
+<nav class="tabs">
+  <button class="tab-btn active" data-tab="individual">Cotización individual</button>
+  <button class="tab-btn" data-tab="masiva">Cotización masiva</button>
+  <button class="tab-btn" data-tab="camiones">Camiones</button>
+</nav>
+
+<datalist id="chile-cities">
+  <option value="Santiago">
+  <option value="Arica">
+  <option value="Putre">
+  <option value="Iquique">
+  <option value="Alto Hospicio">
+  <option value="Antofagasta">
+  <option value="Calama">
+  <option value="Tocopilla">
+  <option value="Copiapó">
+  <option value="Vallenar">
+  <option value="La Serena">
+  <option value="Coquimbo">
+  <option value="Ovalle">
+  <option value="Los Vilos">
+  <option value="La Ligua">
+  <option value="Valparaíso">
+  <option value="Viña del Mar">
+  <option value="Quillota">
+  <option value="San Antonio">
+  <option value="Los Andes">
+  <option value="San Felipe">
+  <option value="Rancagua">
+  <option value="San Fernando">
+  <option value="Santa Cruz">
+  <option value="Rengo">
+  <option value="Talca">
+  <option value="Curicó">
+  <option value="Linares">
+  <option value="Constitución">
+  <option value="Chillán">
+  <option value="San Carlos">
+  <option value="Concepción">
+  <option value="Talcahuano">
+  <option value="Los Ángeles">
+  <option value="Coronel">
+  <option value="Lota">
+  <option value="Temuco">
+  <option value="Angol">
+  <option value="Villarrica">
+  <option value="Pucón">
+  <option value="Valdivia">
+  <option value="La Unión">
+  <option value="Osorno">
+  <option value="Puerto Varas">
+  <option value="Puerto Montt">
+  <option value="Castro">
+  <option value="Ancud">
+  <option value="Quellón">
+  <option value="Coihaique">
+  <option value="Puerto Aysén">
+  <option value="Chile Chico">
+  <option value="Punta Arenas">
+  <option value="Puerto Natales">
+  <option value="Porvenir">
+</datalist>
+
+<main>
+
+  <!-- ===================== INDIVIDUAL ===================== -->
+  <section id="panel-individual" class="panel active">
+
+    <div class="card">
+      <h2>Ruta</h2>
+      <div class="field">
+        <label for="ind-origen">Origen</label>
+        <input id="ind-origen" type="text" value="Santiago" list="chile-cities" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="ind-destino">Destino</label>
+        <input id="ind-destino" type="text" placeholder="Ej: La Serena" list="chile-cities" autocomplete="off">
+      </div>
+      <div class="btn-row">
+        <a id="ind-maps-link" class="btn ghost" target="_blank" rel="noopener">Ver ruta en Google Maps ↗</a>
+      </div>
+      <div class="row2" style="margin-top:14px;">
+        <div class="field">
+          <label for="ind-distancia">Distancia (km, ida)</label>
+          <input id="ind-distancia" type="number" min="0" step="0.1" placeholder="Ej: 470">
+        </div>
+        <div class="field">
+          <label for="ind-viajes">Cantidad de viajes</label>
+          <input id="ind-viajes" type="number" min="1" step="1" value="1">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-auto-distancia" type="button">Calcular distancia y peajes automáticamente</button>
+        <span id="ind-distancia-status" class="hint"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Camión y costos</h2>
+      <div class="field">
+        <label for="ind-camion">Tipo de camión</label>
+        <select id="ind-camion"></select>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label for="ind-precio-diesel">Precio diésel ($/L)</label>
+          <input id="ind-precio-diesel" type="number" min="0" step="1" value="1050">
+        </div>
+        <div class="field">
+          <label for="ind-margen">Margen (%)</label>
+          <input id="ind-margen" type="number" min="0" step="1" value="15">
+        </div>
+      </div>
+      <div class="field">
+        <label for="ind-peaje">Peaje total ida (CLP)</label>
+        <input id="ind-peaje" type="number" min="0" step="1" placeholder="Se completa al calcular la ruta">
+        <p class="hint">Se estima automáticamente al presionar "Calcular distancia y peajes" (base MOP 2026, según categoría del camión). Es un valor editable — verifica montos importantes en <a href="https://concesiones.mop.gob.cl/peajes-y-porticos/" target="_blank" rel="noopener">concesiones.mop.gob.cl/peajes-y-porticos</a>.</p>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="ind-ida-vuelta" style="width:auto; margin-right:6px;">Cobrar peaje y distancia también de vuelta</label>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label><input type="checkbox" id="ind-iva" checked style="width:auto; margin-right:6px;">Agregar IVA</label>
+        </div>
+        <div class="field">
+          <label for="ind-iva-pct">IVA (%)</label>
+          <input id="ind-iva-pct" type="number" min="0" step="1" value="19">
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="ind-peajes-card" style="display:none;">
+      <h2>Peajes detectados en la ruta</h2>
+      <p class="hint" style="margin-top:0;">Marcados ✓ los que la ruta cruza directamente; los demás son pórticos cercanos que puedes activar si tu ruta real pasa por ahí. Desmarca los que no correspondan.</p>
+      <div id="ind-peajes-list" class="table-wrap"></div>
+      <div class="breakdown-line total" style="margin-top:10px;">
+        <span>Suma peajes seleccionados</span>
+        <span class="val" id="ind-peajes-sum">$0</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-aplicar-peajes" type="button">Usar esta suma como peaje</button>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn primary" id="btn-calcular">Calcular cotización</button>
+    </div>
+
+    <div class="card" id="ind-resultado" style="display:none; margin-top:16px;">
+      <h2>Desglose</h2>
+      <div id="ind-route-sign" class="route-sign"></div>
+      <div id="ind-breakdown"></div>
+    </div>
+
+  </section>
+
+  <!-- ===================== MASIVA ===================== -->
+  <section id="panel-masiva" class="panel">
+
+    <div class="card">
+      <h2>1. Descarga la plantilla</h2>
+      <p class="hint" style="margin-top:0;">Completa Origen, Destino, Tipo de camión (usa exactamente el nombre del catálogo) y cantidad de viajes. Distancia y Peaje son opcionales: la distancia se puede calcular automáticamente después de subir el archivo, y el peaje puedes revisarlo en el sitio del MOP.</p>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-plantilla">Descargar plantilla Excel</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Parámetros generales</h2>
+      <div class="row2">
+        <div class="field">
+          <label for="masiva-precio-diesel">Precio diésel ($/L)</label>
+          <input id="masiva-precio-diesel" type="number" min="0" step="1" value="1050">
+        </div>
+        <div class="field">
+          <label for="masiva-margen">Margen (%)</label>
+          <input id="masiva-margen" type="number" min="0" step="1" value="15">
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label><input type="checkbox" id="masiva-iva" checked style="width:auto; margin-right:6px;">Agregar IVA</label>
+        </div>
+        <div class="field">
+          <label for="masiva-iva-pct">IVA (%)</label>
+          <input id="masiva-iva-pct" type="number" min="0" step="1" value="19">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>3. Sube el Excel completado</h2>
+      <div class="drop" id="drop-zone">
+        Arrastra tu archivo aquí o
+        <label class="btn ghost" style="margin-top:8px; display:inline-block; cursor:pointer;">
+          Seleccionar archivo
+          <input type="file" id="file-input" accept=".xlsx,.xls" style="display:none;">
+        </label>
+        <p id="file-name" class="hint"></p>
+      </div>
+    </div>
+
+    <div class="card" id="masiva-resultado" style="display:none;">
+      <h2>Resultado</h2>
+      <div class="table-wrap">
+        <table id="masiva-table">
+          <thead>
+            <tr>
+              <th>Origen</th><th>Destino</th><th>Camión</th><th>Viajes</th>
+              <th>Km</th><th>Estado</th><th>Peajes detectados</th><th>Neto</th><th>IVA</th><th>Total</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="breakdown-line total" style="margin-top:14px;">
+        <span>Total lote</span>
+        <span class="val" id="masiva-total">$0</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-auto-distancias-lote" type="button">Calcular distancias y peajes faltantes</button>
+        <button class="btn primary" id="btn-exportar">Descargar cotización (Excel)</button>
+      </div>
+      <p id="masiva-distancia-status" class="hint"></p>
+    </div>
+
+  </section>
+
+  <!-- ===================== CAMIONES ===================== -->
+  <section id="panel-camiones" class="panel">
+    <div class="card">
+      <h2>Catálogo de camiones</h2>
+      <p class="hint" style="margin-top:0;">Define capacidad, tarifa base por km, rendimiento (km por litro) y categoría de peaje de cada tipo. Estos valores alimentan ambas cotizaciones. La categoría de peaje determina la tarifa MOP que se cobra en cada pórtico detectado automáticamente en la ruta.</p>
+      <div class="table-wrap">
+        <table id="trucks-table">
+          <thead>
+            <tr>
+              <th>Nombre</th><th>Ton</th><th>m³</th><th>$/km</th><th>Km/L</th><th>Categoría peaje</th><th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" id="btn-add-truck">+ Agregar tipo de camión</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="note">
+  Los datos ingresados no se guardan al recargar la página — exporta tus cotizaciones en Excel para conservarlas.
+</footer>
+
+<script>
+// ---------------- STATE ----------------
+let trucks = [
+  {name:"Camión 3/4", ton:2, m3:8, ratePerKm:650, kmPerL:8, tollCategory:"BUS_CAMION_2_EJES"},
+  {name:"Rabón", ton:5, m3:25, ratePerKm:850, kmPerL:6, tollCategory:"BUS_CAMION_2_EJES"},
+  {name:"Tractocamión simple", ton:15, m3:45, ratePerKm:1150, kmPerL:4.2, tollCategory:"BUS_CAMION_MAS_2_EJES"},
+  {name:"Tractocamión doble remolque", ton:30, m3:90, ratePerKm:1450, kmPerL:3.5, tollCategory:"CAMION_CON_REMOLQUE"}
+];
+
+// Base de datos de peajes Chile 2026 (MOP) - nodo x categoría de vehículo, geolocalizado
+// Fuente: 37 tarifarios oficiales MOP, procesados a grafo. Ver /peajes_chile_db/README_schema.md
+const TOLL_NODES = JSON.parse(`[{"node_id":"R5N-01","name":"Lo Marcoleta","concession":"Santiago - Los Vilos","comuna":"Quilicura","region":"Metropolitana","lat":-33.358012,"lon":-70.703827,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":181},{"node_id":"R5N-02","name":"Lo Pinto","concession":"Santiago - Los Vilos","comuna":"Colina","region":"Metropolitana","lat":-33.270165,"lon":-70.735354,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":486},{"node_id":"R5N-01","name":"Lo Marcoleta","concession":"Santiago - Los Vilos","comuna":"Quilicura","region":"Metropolitana","lat":-33.358012,"lon":-70.703827,"category_code":"BUS_CAMION_GENERAL","amount_clp":326},{"node_id":"R5N-02","name":"Lo Pinto","concession":"Santiago - Los Vilos","comuna":"Colina","region":"Metropolitana","lat":-33.270165,"lon":-70.735354,"category_code":"BUS_CAMION_GENERAL","amount_clp":875},{"node_id":"R5N-01","name":"Lo Marcoleta","concession":"Santiago - Los Vilos","comuna":"Quilicura","region":"Metropolitana","lat":-33.358012,"lon":-70.703827,"category_code":"CAMION_CON_REMOLQUE","amount_clp":579},{"node_id":"R5N-02","name":"Lo Pinto","concession":"Santiago - Los Vilos","comuna":"Colina","region":"Metropolitana","lat":-33.270165,"lon":-70.735354,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1555},{"node_id":"R5N-03","name":"Lampa","concession":"Santiago - Los Vilos","comuna":"Colina","region":"Metropolitana","lat":-33.235568,"lon":-70.758915,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":900},{"node_id":"R5N-04","name":"Las Vegas","concession":"Santiago - Los Vilos","comuna":"Til Til","region":"Metropolitana","lat":-32.843588,"lon":-70.989453,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2900},{"node_id":"R5N-05","name":"Pichidangui","concession":"Santiago - Los Vilos","comuna":"Los Vilos","region":"Coquimbo","lat":-32.174909,"lon":-71.520827,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2900},{"node_id":"R5N-06","name":"Túnel El Melón","concession":"Santiago - Los Vilos","comuna":"Nogales","region":"Valparaíso","lat":-32.617273,"lon":-71.229469,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2900},{"node_id":"R5N-03","name":"Lampa","concession":"Santiago - Los Vilos","comuna":"Colina","region":"Metropolitana","lat":-33.235568,"lon":-70.758915,"category_code":"BUS_CAMION_2_EJES","amount_clp":1600},{"node_id":"R5N-04","name":"Las Vegas","concession":"Santiago - Los Vilos","comuna":"Til Til","region":"Metropolitana","lat":-32.843588,"lon":-70.989453,"category_code":"BUS_CAMION_2_EJES","amount_clp":5300},{"node_id":"R5N-05","name":"Pichidangui","concession":"Santiago - Los Vilos","comuna":"Los Vilos","region":"Coquimbo","lat":-32.174909,"lon":-71.520827,"category_code":"BUS_CAMION_2_EJES","amount_clp":5300},{"node_id":"R5N-06","name":"Túnel El Melón","concession":"Santiago - Los Vilos","comuna":"Nogales","region":"Valparaíso","lat":-32.617273,"lon":-71.229469,"category_code":"BUS_CAMION_2_EJES","amount_clp":5300},{"node_id":"R5N-03","name":"Lampa","concession":"Santiago - Los Vilos","comuna":"Colina","region":"Metropolitana","lat":-33.235568,"lon":-70.758915,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":2900},{"node_id":"R5N-04","name":"Las Vegas","concession":"Santiago - Los Vilos","comuna":"Til Til","region":"Metropolitana","lat":-32.843588,"lon":-70.989453,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":9400},{"node_id":"R5N-05","name":"Pichidangui","concession":"Santiago - Los Vilos","comuna":"Los Vilos","region":"Coquimbo","lat":-32.174909,"lon":-71.520827,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":9400},{"node_id":"R5N-06","name":"Túnel El Melón","concession":"Santiago - Los Vilos","comuna":"Nogales","region":"Valparaíso","lat":-32.617273,"lon":-71.229469,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":9400},{"node_id":"R5N-09","name":"Lateral Combarbalá / Ruta del Limarí","concession":"Los Vilos - La Serena","comuna":"Ovalle","region":"Coquimbo","lat":-30.330434,"lon":-71.244065,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1100},{"node_id":"R5N-07","name":"Troncal Sur (Los Vilos-La Serena)","concession":"Los Vilos - La Serena","comuna":"Canela","region":"Coquimbo","lat":-31.420177,"lon":-71.570737,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":4250},{"node_id":"R5N-09","name":"Lateral Combarbalá / Ruta del Limarí","concession":"Los Vilos - La Serena","comuna":"Ovalle","region":"Coquimbo","lat":-30.330434,"lon":-71.244065,"category_code":"BUS_CAMION_2_EJES","amount_clp":2000},{"node_id":"R5N-07","name":"Troncal Sur (Los Vilos-La Serena)","concession":"Los Vilos - La Serena","comuna":"Canela","region":"Coquimbo","lat":-31.420177,"lon":-71.570737,"category_code":"BUS_CAMION_2_EJES","amount_clp":7600},{"node_id":"R5N-09","name":"Lateral Combarbalá / Ruta del Limarí","concession":"Los Vilos - La Serena","comuna":"Ovalle","region":"Coquimbo","lat":-30.330434,"lon":-71.244065,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":3500},{"node_id":"R5N-07","name":"Troncal Sur (Los Vilos-La Serena)","concession":"Los Vilos - La Serena","comuna":"Canela","region":"Coquimbo","lat":-31.420177,"lon":-71.570737,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":13550},{"node_id":"R5N-12","name":"Cachiyuyo","concession":"La Serena - Vallenar","comuna":"Vallenar","region":"Atacama","lat":-29.086702,"lon":-70.917034,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":3150},{"node_id":"R5N-13","name":"Punta Colorada","concession":"La Serena - Vallenar","comuna":"La Higuera","region":"Coquimbo","lat":-29.37105,"lon":-71.07308,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":3150},{"node_id":"R5N-12","name":"Cachiyuyo","concession":"La Serena - Vallenar","comuna":"Vallenar","region":"Atacama","lat":-29.086702,"lon":-70.917034,"category_code":"BUS_CAMION_2_EJES","amount_clp":7525},{"node_id":"R5N-13","name":"Punta Colorada","concession":"La Serena - Vallenar","comuna":"La Higuera","region":"Coquimbo","lat":-29.37105,"lon":-71.07308,"category_code":"BUS_CAMION_2_EJES","amount_clp":7525},{"node_id":"R5N-12","name":"Cachiyuyo","concession":"La Serena - Vallenar","comuna":"Vallenar","region":"Atacama","lat":-29.086702,"lon":-70.917034,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":11250},{"node_id":"R5N-13","name":"Punta Colorada","concession":"La Serena - Vallenar","comuna":"La Higuera","region":"Coquimbo","lat":-29.37105,"lon":-71.07308,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":11250},{"node_id":"R5N-12","name":"Cachiyuyo","concession":"La Serena - Vallenar","comuna":"Vallenar","region":"Atacama","lat":-29.086702,"lon":-70.917034,"category_code":"SOBREDIMENSIONADO","amount_clp":25000},{"node_id":"R5N-13","name":"Punta Colorada","concession":"La Serena - Vallenar","comuna":"La Higuera","region":"Coquimbo","lat":-29.37105,"lon":-71.07308,"category_code":"SOBREDIMENSIONADO","amount_clp":25000},{"node_id":"R5N-14","name":"Puerto Viejo","concession":"Vallenar - Caldera","comuna":"Copiapó","region":"Atacama","lat":-27.348222,"lon":-70.636291,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1750},{"node_id":"R5N-15","name":"Totoral","concession":"Vallenar - Caldera","comuna":"Copiapó","region":"Atacama","lat":-27.997373,"lon":-70.565907,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2900},{"node_id":"R5N-14","name":"Puerto Viejo","concession":"Vallenar - Caldera","comuna":"Copiapó","region":"Atacama","lat":-27.348222,"lon":-70.636291,"category_code":"BUS_CAMION_2_EJES","amount_clp":4150},{"node_id":"R5N-15","name":"Totoral","concession":"Vallenar - Caldera","comuna":"Copiapó","region":"Atacama","lat":-27.997373,"lon":-70.565907,"category_code":"BUS_CAMION_2_EJES","amount_clp":6925},{"node_id":"R5N-14","name":"Puerto Viejo","concession":"Vallenar - Caldera","comuna":"Copiapó","region":"Atacama","lat":-27.348222,"lon":-70.636291,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":6225},{"node_id":"R5N-15","name":"Totoral","concession":"Vallenar - Caldera","comuna":"Copiapó","region":"Atacama","lat":-27.997373,"lon":-70.565907,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":10400},{"node_id":"R5S-01","name":"Río Maipo (Acceso Sur)","concession":"Santiago - Talca","comuna":"Buin","region":"Metropolitana","lat":-33.663313,"lon":-70.669126,"category_code":"LIVIANO","amount_clp":621},{"node_id":"R5S-03","name":"Quinta (Chimbarongo)","concession":"Santiago - Talca","comuna":"Chimbarongo","region":"O'Higgins","lat":-34.796078,"lon":-71.048163,"category_code":"LIVIANO","amount_clp":414},{"node_id":"R5S-01","name":"Río Maipo (Acceso Sur)","concession":"Santiago - Talca","comuna":"Buin","region":"Metropolitana","lat":-33.663313,"lon":-70.669126,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":931},{"node_id":"R5S-03","name":"Quinta (Chimbarongo)","concession":"Santiago - Talca","comuna":"Chimbarongo","region":"O'Higgins","lat":-34.796078,"lon":-71.048163,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":620},{"node_id":"R5S-01","name":"Río Maipo (Acceso Sur)","concession":"Santiago - Talca","comuna":"Buin","region":"Metropolitana","lat":-33.663313,"lon":-70.669126,"category_code":"BUS_CAMION_2_EJES","amount_clp":1117},{"node_id":"R5S-03","name":"Quinta (Chimbarongo)","concession":"Santiago - Talca","comuna":"Chimbarongo","region":"O'Higgins","lat":-34.796078,"lon":-71.048163,"category_code":"BUS_CAMION_2_EJES","amount_clp":744},{"node_id":"R5S-01","name":"Río Maipo (Acceso Sur)","concession":"Santiago - Talca","comuna":"Buin","region":"Metropolitana","lat":-33.663313,"lon":-70.669126,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":1986},{"node_id":"R5S-03","name":"Quinta (Chimbarongo)","concession":"Santiago - Talca","comuna":"Chimbarongo","region":"O'Higgins","lat":-34.796078,"lon":-71.048163,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":1324},{"node_id":"R5S-12","name":"Maullín","concession":"Puerto Montt - Pargua","comuna":"Maullín","region":"Los Lagos","lat":-41.723501,"lon":-73.374161,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":650},{"node_id":"R5S-13","name":"Calbuco","concession":"Puerto Montt - Pargua","comuna":"Calbuco","region":"Los Lagos","lat":-41.617208,"lon":-73.273866,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1450},{"node_id":"R5S-12","name":"Maullín","concession":"Puerto Montt - Pargua","comuna":"Maullín","region":"Los Lagos","lat":-41.723501,"lon":-73.374161,"category_code":"BUS_CAMION_2_EJES","amount_clp":1600},{"node_id":"R5S-13","name":"Calbuco","concession":"Puerto Montt - Pargua","comuna":"Calbuco","region":"Los Lagos","lat":-41.617208,"lon":-73.273866,"category_code":"BUS_CAMION_2_EJES","amount_clp":3475},{"node_id":"R5S-12","name":"Maullín","concession":"Puerto Montt - Pargua","comuna":"Maullín","region":"Los Lagos","lat":-41.723501,"lon":-73.374161,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":2400},{"node_id":"R5S-13","name":"Calbuco","concession":"Puerto Montt - Pargua","comuna":"Calbuco","region":"Los Lagos","lat":-41.617208,"lon":-73.273866,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":5225},{"node_id":"TR-04","name":"Lateral Aeropuerto Antofagasta","concession":"Autopista de la Región de Antofagasta","comuna":"Antofagasta","region":"Antofagasta","lat":-23.451453,"lon":-70.431245,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1150},{"node_id":"TR-04","name":"Lateral Aeropuerto Antofagasta","concession":"Autopista de la Región de Antofagasta","comuna":"Antofagasta","region":"Antofagasta","lat":-23.451453,"lon":-70.431245,"category_code":"BUS_CAMION_2_EJES","amount_clp":4600},{"node_id":"TR-04","name":"Lateral Aeropuerto Antofagasta","concession":"Autopista de la Región de Antofagasta","comuna":"Antofagasta","region":"Antofagasta","lat":-23.451453,"lon":-70.431245,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":7575},{"node_id":"TR-04","name":"Lateral Aeropuerto Antofagasta","concession":"Autopista de la Región de Antofagasta","comuna":"Antofagasta","region":"Antofagasta","lat":-23.451453,"lon":-70.431245,"category_code":"SOBREDIMENSIONADO","amount_clp":27825},{"node_id":"TR-08","name":"Huinanco","concession":"Concepción - Cabrero","comuna":"Cabrero","region":"Biobío","lat":-36.960453,"lon":-72.727985,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":3900},{"node_id":"TR-09","name":"Puentes Negros","concession":"Concepción - Cabrero","comuna":"Cabrero","region":"Biobío","lat":-37.111298,"lon":-72.271444,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":550},{"node_id":"TR-08","name":"Huinanco","concession":"Concepción - Cabrero","comuna":"Cabrero","region":"Biobío","lat":-36.960453,"lon":-72.727985,"category_code":"BUS_CAMION_2_EJES","amount_clp":9325},{"node_id":"TR-09","name":"Puentes Negros","concession":"Concepción - Cabrero","comuna":"Cabrero","region":"Biobío","lat":-37.111298,"lon":-72.271444,"category_code":"BUS_CAMION_2_EJES","amount_clp":1275},{"node_id":"TR-08","name":"Huinanco","concession":"Concepción - Cabrero","comuna":"Cabrero","region":"Biobío","lat":-36.960453,"lon":-72.727985,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":15900},{"node_id":"TR-09","name":"Puentes Negros","concession":"Concepción - Cabrero","comuna":"Cabrero","region":"Biobío","lat":-37.111298,"lon":-72.271444,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":2225},{"node_id":"TR-10","name":"Penco","concession":"Ruta Interportuaria / Talcahuano - Penco","comuna":"Penco / Talcahuano","region":"Biobío","lat":-36.757844,"lon":-73.011239,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1500},{"node_id":"TR-11","name":"Rocuant","concession":"Ruta Interportuaria / Talcahuano - Penco","comuna":"Talcahuano","region":"Biobío","lat":-36.732771,"lon":-73.088225,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1750},{"node_id":"TR-10","name":"Penco","concession":"Ruta Interportuaria / Talcahuano - Penco","comuna":"Penco / Talcahuano","region":"Biobío","lat":-36.757844,"lon":-73.011239,"category_code":"BUS_CAMION_2_EJES","amount_clp":2725},{"node_id":"TR-11","name":"Rocuant","concession":"Ruta Interportuaria / Talcahuano - Penco","comuna":"Talcahuano","region":"Biobío","lat":-36.732771,"lon":-73.088225,"category_code":"BUS_CAMION_2_EJES","amount_clp":3200},{"node_id":"TR-10","name":"Penco","concession":"Ruta Interportuaria / Talcahuano - Penco","comuna":"Penco / Talcahuano","region":"Biobío","lat":-36.757844,"lon":-73.011239,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":4825},{"node_id":"TR-11","name":"Rocuant","concession":"Ruta Interportuaria / Talcahuano - Penco","comuna":"Talcahuano","region":"Biobío","lat":-36.732771,"lon":-73.088225,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":5650},{"node_id":"TR-12","name":"Agua Amarilla","concession":"Ruta del Itata (Acceso Norte a Concepción)","comuna":"Tomé","region":"Biobío","lat":-36.73007,"lon":-72.860214,"category_code":"LIVIANO","amount_clp":4400},{"node_id":"TR-13","name":"Rafael (Poniente)","concession":"Ruta del Itata (Acceso Norte a Concepción)","comuna":"Tomé","region":"Biobío","lat":-36.728408,"lon":-72.865587,"category_code":"LIVIANO","amount_clp":1700},{"node_id":"TR-12","name":"Agua Amarilla","concession":"Ruta del Itata (Acceso Norte a Concepción)","comuna":"Tomé","region":"Biobío","lat":-36.73007,"lon":-72.860214,"category_code":"BUS_CAMION_2_EJES","amount_clp":8667},{"node_id":"TR-13","name":"Rafael (Poniente)","concession":"Ruta del Itata (Acceso Norte a Concepción)","comuna":"Tomé","region":"Biobío","lat":-36.728408,"lon":-72.865587,"category_code":"BUS_CAMION_2_EJES","amount_clp":3300},{"node_id":"TR-12","name":"Agua Amarilla","concession":"Ruta del Itata (Acceso Norte a Concepción)","comuna":"Tomé","region":"Biobío","lat":-36.73007,"lon":-72.860214,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":16500},{"node_id":"TR-13","name":"Rafael (Poniente)","concession":"Ruta del Itata (Acceso Norte a Concepción)","comuna":"Tomé","region":"Biobío","lat":-36.728408,"lon":-72.865587,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":6350},{"node_id":"TR-14","name":"Chacabuco","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.000872,"lon":-70.687219,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":3300},{"node_id":"TR-15","name":"San Luis","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.208995,"lon":-70.667983,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1200},{"node_id":"TR-16","name":"Las Canteras","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.310762,"lon":-70.702104,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2100},{"node_id":"TR-14","name":"Chacabuco","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.000872,"lon":-70.687219,"category_code":"BUS_CAMION_2_EJES","amount_clp":6000},{"node_id":"TR-15","name":"San Luis","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.208995,"lon":-70.667983,"category_code":"BUS_CAMION_2_EJES","amount_clp":2100},{"node_id":"TR-16","name":"Las Canteras","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.310762,"lon":-70.702104,"category_code":"BUS_CAMION_2_EJES","amount_clp":3750},{"node_id":"TR-14","name":"Chacabuco","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.000872,"lon":-70.687219,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":10600},{"node_id":"TR-15","name":"San Luis","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.208995,"lon":-70.667983,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":3800},{"node_id":"TR-16","name":"Las Canteras","concession":"Autopista Los Libertadores | Santiago - Colina - Los Andes","comuna":"Colina","region":"Metropolitana","lat":-33.310762,"lon":-70.702104,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":6750},{"node_id":"TR-17","name":"Troncal Renaico","concession":"Ruta Nahuelbuta","comuna":"Renaico","region":"Araucanía","lat":-37.674615,"lon":-72.595217,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2250},{"node_id":"TR-18","name":"Troncal Coihue","concession":"Ruta Nahuelbuta","comuna":"Los Ángeles","region":"Biobío","lat":-37.557624,"lon":-72.579836,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1300},{"node_id":"TR-17","name":"Troncal Renaico","concession":"Ruta Nahuelbuta","comuna":"Renaico","region":"Araucanía","lat":-37.674615,"lon":-72.595217,"category_code":"BUS_CAMION_2_EJES","amount_clp":5662},{"node_id":"TR-18","name":"Troncal Coihue","concession":"Ruta Nahuelbuta","comuna":"Los Ángeles","region":"Biobío","lat":-37.557624,"lon":-72.579836,"category_code":"BUS_CAMION_2_EJES","amount_clp":3250},{"node_id":"TR-19","name":"Nogales (Troncal)","concession":"Camino Nogales - Puchuncaví","comuna":"Nogales","region":"Valparaíso","lat":-32.752982,"lon":-71.253027,"category_code":"LIVIANO","amount_clp":1950},{"node_id":"TR-19","name":"Nogales (Troncal)","concession":"Camino Nogales - Puchuncaví","comuna":"Nogales","region":"Valparaíso","lat":-32.752982,"lon":-71.253027,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2950},{"node_id":"TR-19","name":"Nogales (Troncal)","concession":"Camino Nogales - Puchuncaví","comuna":"Nogales","region":"Valparaíso","lat":-32.752982,"lon":-71.253027,"category_code":"BUS_CAMION_2_EJES","amount_clp":4100},{"node_id":"TR-19","name":"Nogales (Troncal)","concession":"Camino Nogales - Puchuncaví","comuna":"Nogales","region":"Valparaíso","lat":-32.752982,"lon":-71.253027,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":6650},{"node_id":"TR-20","name":"Bypass Puchuncaví","concession":"Camino Nogales - Puchuncaví","comuna":"Puchuncaví","region":"Valparaíso","lat":-32.714461,"lon":-71.439436,"category_code":"LIVIANO","amount_clp":500},{"node_id":"TR-20","name":"Bypass Puchuncaví","concession":"Camino Nogales - Puchuncaví","comuna":"Puchuncaví","region":"Valparaíso","lat":-32.714461,"lon":-71.439436,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":750},{"node_id":"TR-20","name":"Bypass Puchuncaví","concession":"Camino Nogales - Puchuncaví","comuna":"Puchuncaví","region":"Valparaíso","lat":-32.714461,"lon":-71.439436,"category_code":"BUS_CAMION_2_EJES","amount_clp":1050},{"node_id":"TR-20","name":"Bypass Puchuncaví","concession":"Camino Nogales - Puchuncaví","comuna":"Puchuncaví","region":"Valparaíso","lat":-32.714461,"lon":-71.439436,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":1750},{"node_id":"TR-37","name":"Lateral Algarrobo (Red Vial Litoral Central)","concession":"Red Vial Litoral Central","comuna":"Casablanca / El Quisco","region":"Valparaíso","lat":-33.340688,"lon":-71.366682,"category_code":"LIVIANO","amount_clp":1300},{"node_id":"TR-38","name":"Lateral Las Cruces","concession":"Red Vial Litoral Central","comuna":"El Tabo","region":"Valparaíso","lat":-33.472943,"lon":-71.599242,"category_code":"LIVIANO","amount_clp":4100},{"node_id":"TR-37","name":"Lateral Algarrobo (Red Vial Litoral Central)","concession":"Red Vial Litoral Central","comuna":"Casablanca / El Quisco","region":"Valparaíso","lat":-33.340688,"lon":-71.366682,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1300},{"node_id":"TR-38","name":"Lateral Las Cruces","concession":"Red Vial Litoral Central","comuna":"El Tabo","region":"Valparaíso","lat":-33.472943,"lon":-71.599242,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":4100},{"node_id":"TR-37","name":"Lateral Algarrobo (Red Vial Litoral Central)","concession":"Red Vial Litoral Central","comuna":"Casablanca / El Quisco","region":"Valparaíso","lat":-33.340688,"lon":-71.366682,"category_code":"BUS_CAMION_2_EJES","amount_clp":2600},{"node_id":"TR-38","name":"Lateral Las Cruces","concession":"Red Vial Litoral Central","comuna":"El Tabo","region":"Valparaíso","lat":-33.472943,"lon":-71.599242,"category_code":"BUS_CAMION_2_EJES","amount_clp":8250},{"node_id":"TR-37","name":"Lateral Algarrobo (Red Vial Litoral Central)","concession":"Red Vial Litoral Central","comuna":"Casablanca / El Quisco","region":"Valparaíso","lat":-33.340688,"lon":-71.366682,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":3900},{"node_id":"TR-38","name":"Lateral Las Cruces","concession":"Red Vial Litoral Central","comuna":"El Tabo","region":"Valparaíso","lat":-33.472943,"lon":-71.599242,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":12350},{"node_id":"TR-21","name":"Chivilingo / Costa Arauco (Lota)","concession":"Ruta 160","comuna":"Lota","region":"Biobío","lat":-37.149426,"lon":-73.173989,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2750},{"node_id":"TR-23","name":"Pilpilco","concession":"Ruta 160","comuna":"Los Álamos","region":"Biobío","lat":-37.574381,"lon":-73.415238,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":600},{"node_id":"TR-21","name":"Chivilingo / Costa Arauco (Lota)","concession":"Ruta 160","comuna":"Lota","region":"Biobío","lat":-37.149426,"lon":-73.173989,"category_code":"BUS_CAMION_2_EJES","amount_clp":6075},{"node_id":"TR-23","name":"Pilpilco","concession":"Ruta 160","comuna":"Los Álamos","region":"Biobío","lat":-37.574381,"lon":-73.415238,"category_code":"BUS_CAMION_2_EJES","amount_clp":5075},{"node_id":"TR-22","name":"Curanilahue","concession":"Ruta 160","comuna":"Curanilahue","region":"Biobío","lat":-37.38394,"lon":-73.339801,"category_code":"BUS_CAMION_2_EJES","amount_clp":7850},{"node_id":"TR-21","name":"Chivilingo / Costa Arauco (Lota)","concession":"Ruta 160","comuna":"Lota","region":"Biobío","lat":-37.149426,"lon":-73.173989,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":9225},{"node_id":"TR-23","name":"Pilpilco","concession":"Ruta 160","comuna":"Los Álamos","region":"Biobío","lat":-37.574381,"lon":-73.415238,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":7700},{"node_id":"TR-22","name":"Curanilahue","concession":"Ruta 160","comuna":"Curanilahue","region":"Biobío","lat":-37.38394,"lon":-73.339801,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":13100},{"node_id":"TR-24","name":"Troncal Quillota","concession":"Ruta 60 CH","comuna":"Quillota","region":"Valparaíso","lat":-32.934956,"lon":-71.288256,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":5262},{"node_id":"TR-27","name":"Panquehue","concession":"Ruta 60 CH","comuna":"Panquehue","region":"Valparaíso","lat":-32.761555,"lon":-70.830114,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2875},{"node_id":"TR-24","name":"Troncal Quillota","concession":"Ruta 60 CH","comuna":"Quillota","region":"Valparaíso","lat":-32.934956,"lon":-71.288256,"category_code":"BUS_CAMION_2_EJES","amount_clp":9488},{"node_id":"TR-27","name":"Panquehue","concession":"Ruta 60 CH","comuna":"Panquehue","region":"Valparaíso","lat":-32.761555,"lon":-70.830114,"category_code":"BUS_CAMION_2_EJES","amount_clp":5200},{"node_id":"TR-24","name":"Troncal Quillota","concession":"Ruta 60 CH","comuna":"Quillota","region":"Valparaíso","lat":-32.934956,"lon":-71.288256,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":16888},{"node_id":"TR-27","name":"Panquehue","concession":"Ruta 60 CH","comuna":"Panquehue","region":"Valparaíso","lat":-32.761555,"lon":-70.830114,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":9225},{"node_id":"TR-28","name":"Peaje Troncal Las Cabras","concession":"Ruta 66 - Camino de la Fruta","comuna":"Las Cabras","region":"O'Higgins","lat":-34.076034,"lon":-71.370192,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":2050},{"node_id":"TR-29","name":"Troncal San Pedro","concession":"Ruta 66 - Camino de la Fruta","comuna":"Melipilla","region":"Metropolitana","lat":-33.823606,"lon":-71.52664,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1100},{"node_id":"TR-28","name":"Peaje Troncal Las Cabras","concession":"Ruta 66 - Camino de la Fruta","comuna":"Las Cabras","region":"O'Higgins","lat":-34.076034,"lon":-71.370192,"category_code":"BUS_CAMION_2_EJES","amount_clp":4925},{"node_id":"TR-29","name":"Troncal San Pedro","concession":"Ruta 66 - Camino de la Fruta","comuna":"Melipilla","region":"Metropolitana","lat":-33.823606,"lon":-71.52664,"category_code":"BUS_CAMION_2_EJES","amount_clp":2650},{"node_id":"TR-28","name":"Peaje Troncal Las Cabras","concession":"Ruta 66 - Camino de la Fruta","comuna":"Las Cabras","region":"O'Higgins","lat":-34.076034,"lon":-71.370192,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":8375},{"node_id":"TR-29","name":"Troncal San Pedro","concession":"Ruta 66 - Camino de la Fruta","comuna":"Melipilla","region":"Metropolitana","lat":-33.823606,"lon":-71.52664,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":4500},{"node_id":"TR-30","name":"Troncal Sur (Quilpué)","concession":"Ruta 68 / Santiago - Valparaíso - Viña","comuna":"Quilpué","region":"Valparaíso","lat":-33.063153,"lon":-71.434209,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":3350},{"node_id":"TR-30","name":"Troncal Sur (Quilpué)","concession":"Ruta 68 / Santiago - Valparaíso - Viña","comuna":"Quilpué","region":"Valparaíso","lat":-33.063153,"lon":-71.434209,"category_code":"BUS_CAMION_2_EJES","amount_clp":6000},{"node_id":"TR-30","name":"Troncal Sur (Quilpué)","concession":"Ruta 68 / Santiago - Valparaíso - Viña","comuna":"Quilpué","region":"Valparaíso","lat":-33.063153,"lon":-71.434209,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":10750},{"node_id":"TR-31","name":"Rinconada / Américo Vespucio","concession":"Ruta 78 (Autopista del Sol)","comuna":"Pudahuel / Santiago","region":"Metropolitana","lat":-33.456658,"lon":-70.898203,"category_code":"LIVIANO","amount_clp":524},{"node_id":"TR-32","name":"Talagante","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.673562,"lon":-70.922722,"category_code":"LIVIANO","amount_clp":375},{"node_id":"TR-33","name":"El Paico","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.684736,"lon":-70.943109,"category_code":"LIVIANO","amount_clp":375},{"node_id":"TR-34","name":"Puangue","concession":"Ruta 78 (Autopista del Sol)","comuna":"Melipilla","region":"Metropolitana","lat":-33.647431,"lon":-71.360199,"category_code":"LIVIANO","amount_clp":599},{"node_id":"TR-35","name":"Troncal Zapata (Pomaire/Melipilla)","concession":"Ruta 78 (Autopista del Sol)","comuna":"Casablanca","region":"Valparaíso","lat":-33.371068,"lon":-71.299739,"category_code":"LIVIANO","amount_clp":1161},{"node_id":"TR-31","name":"Rinconada / Américo Vespucio","concession":"Ruta 78 (Autopista del Sol)","comuna":"Pudahuel / Santiago","region":"Metropolitana","lat":-33.456658,"lon":-70.898203,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":524},{"node_id":"TR-32","name":"Talagante","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.673562,"lon":-70.922722,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":375},{"node_id":"TR-33","name":"El Paico","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.684736,"lon":-70.943109,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":375},{"node_id":"TR-34","name":"Puangue","concession":"Ruta 78 (Autopista del Sol)","comuna":"Melipilla","region":"Metropolitana","lat":-33.647431,"lon":-71.360199,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":599},{"node_id":"TR-35","name":"Troncal Zapata (Pomaire/Melipilla)","concession":"Ruta 78 (Autopista del Sol)","comuna":"Casablanca","region":"Valparaíso","lat":-33.371068,"lon":-71.299739,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1161},{"node_id":"TR-31","name":"Rinconada / Américo Vespucio","concession":"Ruta 78 (Autopista del Sol)","comuna":"Pudahuel / Santiago","region":"Metropolitana","lat":-33.456658,"lon":-70.898203,"category_code":"BUS_CAMION_2_EJES","amount_clp":1048},{"node_id":"TR-32","name":"Talagante","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.673562,"lon":-70.922722,"category_code":"BUS_CAMION_2_EJES","amount_clp":750},{"node_id":"TR-33","name":"El Paico","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.684736,"lon":-70.943109,"category_code":"BUS_CAMION_2_EJES","amount_clp":750},{"node_id":"TR-34","name":"Puangue","concession":"Ruta 78 (Autopista del Sol)","comuna":"Melipilla","region":"Metropolitana","lat":-33.647431,"lon":-71.360199,"category_code":"BUS_CAMION_2_EJES","amount_clp":1198},{"node_id":"TR-35","name":"Troncal Zapata (Pomaire/Melipilla)","concession":"Ruta 78 (Autopista del Sol)","comuna":"Casablanca","region":"Valparaíso","lat":-33.371068,"lon":-71.299739,"category_code":"BUS_CAMION_2_EJES","amount_clp":2322},{"node_id":"TR-31","name":"Rinconada / Américo Vespucio","concession":"Ruta 78 (Autopista del Sol)","comuna":"Pudahuel / Santiago","region":"Metropolitana","lat":-33.456658,"lon":-70.898203,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":1834},{"node_id":"TR-32","name":"Talagante","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.673562,"lon":-70.922722,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":1312},{"node_id":"TR-33","name":"El Paico","concession":"Ruta 78 (Autopista del Sol)","comuna":"Talagante","region":"Metropolitana","lat":-33.684736,"lon":-70.943109,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":1312},{"node_id":"TR-34","name":"Puangue","concession":"Ruta 78 (Autopista del Sol)","comuna":"Melipilla","region":"Metropolitana","lat":-33.647431,"lon":-71.360199,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":2096},{"node_id":"TR-35","name":"Troncal Zapata (Pomaire/Melipilla)","concession":"Ruta 78 (Autopista del Sol)","comuna":"Casablanca","region":"Valparaíso","lat":-33.371068,"lon":-71.299739,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":4064},{"node_id":"AN-01","name":"Acceso Nororiente (Sector Poniente/Oriente)","concession":"Acceso Nororiente","comuna":"Renca / Huechuraba","region":"Metropolitana","lat":-33.4,"lon":-70.69,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":5144},{"node_id":"AN-01","name":"Acceso Nororiente (Sector Poniente/Oriente)","concession":"Acceso Nororiente","comuna":"Renca / Huechuraba","region":"Metropolitana","lat":-33.4,"lon":-70.69,"category_code":"BUS_CAMION_2_EJES","amount_clp":9260},{"node_id":"AN-01","name":"Acceso Nororiente (Sector Poniente/Oriente)","concession":"Acceso Nororiente","comuna":"Renca / Huechuraba","region":"Metropolitana","lat":-33.4,"lon":-70.69,"category_code":"BUS_CAMION_MAS_2_EJES","amount_clp":16462},{"node_id":"AV-01","name":"Acceso Vial Aeropuerto de Santiago","concession":"Acceso Vial AMB","comuna":"Pudahuel","region":"Metropolitana","lat":-33.3927,"lon":-70.7857,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":1800},{"node_id":"AV-01","name":"Acceso Vial Aeropuerto de Santiago","concession":"Acceso Vial AMB","comuna":"Pudahuel","region":"Metropolitana","lat":-33.3927,"lon":-70.7857,"category_code":"BUS_CAMION_GENERAL","amount_clp":2650},{"node_id":"AV-01","name":"Acceso Vial Aeropuerto de Santiago","concession":"Acceso Vial AMB","comuna":"Pudahuel","region":"Metropolitana","lat":-33.3927,"lon":-70.7857,"category_code":"CAMION_CON_REMOLQUE","amount_clp":3550},{"node_id":"PI-01","name":"Puente Industrial","concession":"Puente Industrial","comuna":"Concepción / San Pedro de la Paz","region":"Biobío","lat":-36.828,"lon":-73.07,"category_code":"LIVIANO_CON_REMOLQUE","amount_clp":849},{"node_id":"PI-01","name":"Puente Industrial","concession":"Puente Industrial","comuna":"Concepción / San Pedro de la Paz","region":"Biobío","lat":-36.828,"lon":-73.07,"category_code":"BUS_CAMION_GENERAL","amount_clp":2548},{"node_id":"PI-01","name":"Puente Industrial","concession":"Puente Industrial","comuna":"Concepción / San Pedro de la Paz","region":"Biobío","lat":-36.828,"lon":-73.07,"category_code":"CAMION_CON_REMOLQUE","amount_clp":4246},{"node_id":"AVO-01","name":"Bilbao","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Ñuñoa","region":"Metropolitana","lat":-33.438514,"lon":-70.60847,"category_code":"BUS_CAMION_GENERAL","amount_clp":2591},{"node_id":"AVO-01","name":"Bilbao","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Ñuñoa","region":"Metropolitana","lat":-33.438514,"lon":-70.60847,"category_code":"CAMION_CON_REMOLQUE","amount_clp":3886},{"node_id":"AVO-02","name":"Los Militares","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Las Condes","region":"Metropolitana","lat":-33.407045,"lon":-70.573944,"category_code":"BUS_CAMION_GENERAL","amount_clp":2662},{"node_id":"AVO-02","name":"Los Militares","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Las Condes","region":"Metropolitana","lat":-33.407045,"lon":-70.573944,"category_code":"CAMION_CON_REMOLQUE","amount_clp":3993},{"node_id":"AVO-07","name":"Pte. Centenario","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Vitacura","region":"Metropolitana","lat":-33.389913,"lon":-70.59863,"category_code":"BUS_CAMION_GENERAL","amount_clp":2472},{"node_id":"AVO-07","name":"Pte. Centenario","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Vitacura","region":"Metropolitana","lat":-33.389913,"lon":-70.59863,"category_code":"CAMION_CON_REMOLQUE","amount_clp":3707},{"node_id":"AVO-03","name":"Kennedy - Vespucio","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Las Condes","region":"Metropolitana","lat":-33.405,"lon":-70.575,"category_code":"BUS_CAMION_GENERAL","amount_clp":2137},{"node_id":"AVO-03","name":"Kennedy - Vespucio","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Las Condes","region":"Metropolitana","lat":-33.405,"lon":-70.575,"category_code":"CAMION_CON_REMOLQUE","amount_clp":3205},{"node_id":"AVO-08","name":"La Pirámide","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Huechuraba","region":"Metropolitana","lat":-33.375,"lon":-70.63,"category_code":"BUS_CAMION_GENERAL","amount_clp":800},{"node_id":"AVO-08","name":"La Pirámide","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Huechuraba","region":"Metropolitana","lat":-33.375,"lon":-70.63,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1200},{"node_id":"AVO-04","name":"Vitacura","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Vitacura","region":"Metropolitana","lat":-33.393957,"lon":-70.577806,"category_code":"BUS_CAMION_GENERAL","amount_clp":2714},{"node_id":"AVO-04","name":"Vitacura","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Vitacura","region":"Metropolitana","lat":-33.393957,"lon":-70.577806,"category_code":"CAMION_CON_REMOLQUE","amount_clp":4072},{"node_id":"AVO-05","name":"Isabel la Católica","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Providencia","region":"Metropolitana","lat":-33.430692,"lon":-70.585823,"category_code":"BUS_CAMION_GENERAL","amount_clp":4479},{"node_id":"AVO-05","name":"Isabel la Católica","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Providencia","region":"Metropolitana","lat":-33.430692,"lon":-70.585823,"category_code":"CAMION_CON_REMOLQUE","amount_clp":6719},{"node_id":"AVO-06","name":"Tobalaba","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Ñuñoa / La Reina","region":"Metropolitana","lat":-33.485709,"lon":-70.558437,"category_code":"BUS_CAMION_GENERAL","amount_clp":3941},{"node_id":"AVO-06","name":"Tobalaba","concession":"Concesión Américo Vespucio Oriente (AVO I), tramo Av. El Salto - Príncipe de Gales","comuna":"Ñuñoa / La Reina","region":"Metropolitana","lat":-33.485709,"lon":-70.558437,"category_code":"CAMION_CON_REMOLQUE","amount_clp":5911},{"node_id":"AC-08","name":"Colón","concession":"Autopista Central","comuna":"San Bernardo","region":"Metropolitana","lat":-33.590409,"lon":-70.714634,"category_code":"BUS_CAMION_GENERAL","amount_clp":1486},{"node_id":"AC-08","name":"Colón","concession":"Autopista Central","comuna":"San Bernardo","region":"Metropolitana","lat":-33.590409,"lon":-70.714634,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2229},{"node_id":"AC-07","name":"Las Acacias","concession":"Autopista Central","comuna":"San Bernardo","region":"Metropolitana","lat":-33.556385,"lon":-70.708095,"category_code":"BUS_CAMION_GENERAL","amount_clp":1023},{"node_id":"AC-07","name":"Las Acacias","concession":"Autopista Central","comuna":"San Bernardo","region":"Metropolitana","lat":-33.556385,"lon":-70.708095,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1534},{"node_id":"AC-06","name":"A. Vespucio (Eje Norte Sur, sur)","concession":"Autopista Central","comuna":"La Cisterna","region":"Metropolitana","lat":-33.535,"lon":-70.675,"category_code":"BUS_CAMION_GENERAL","amount_clp":1356},{"node_id":"AC-06","name":"A. Vespucio (Eje Norte Sur, sur)","concession":"Autopista Central","comuna":"La Cisterna","region":"Metropolitana","lat":-33.535,"lon":-70.675,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2034},{"node_id":"AC-05","name":"Departamental","concession":"Autopista Central","comuna":"San Miguel / Lo Espejo","region":"Metropolitana","lat":-33.51,"lon":-70.665,"category_code":"BUS_CAMION_GENERAL","amount_clp":1071},{"node_id":"AC-05","name":"Departamental","concession":"Autopista Central","comuna":"San Miguel / Lo Espejo","region":"Metropolitana","lat":-33.51,"lon":-70.665,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1607},{"node_id":"AC-04","name":"Carlos Valdovinos","concession":"Autopista Central","comuna":"Pedro Aguirre Cerda","region":"Metropolitana","lat":-33.49409,"lon":-70.676503,"category_code":"BUS_CAMION_GENERAL","amount_clp":1228},{"node_id":"AC-04","name":"Carlos Valdovinos","concession":"Autopista Central","comuna":"Pedro Aguirre Cerda","region":"Metropolitana","lat":-33.49409,"lon":-70.676503,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1843},{"node_id":"AC-02","name":"Río Mapocho (Pte. Manuel Rodríguez)","concession":"Autopista Central","comuna":"Independencia / Santiago","region":"Metropolitana","lat":-33.430161,"lon":-70.660502,"category_code":"BUS_CAMION_GENERAL","amount_clp":1040},{"node_id":"AC-02","name":"Río Mapocho (Pte. Manuel Rodríguez)","concession":"Autopista Central","comuna":"Independencia / Santiago","region":"Metropolitana","lat":-33.430161,"lon":-70.660502,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1561},{"node_id":"AC-01","name":"A. Vespucio Norte / 14 de la Fama","concession":"Autopista Central","comuna":"Huechuraba / Conchalí","region":"Metropolitana","lat":-33.38,"lon":-70.66,"category_code":"BUS_CAMION_GENERAL","amount_clp":1665},{"node_id":"AC-01","name":"A. Vespucio Norte / 14 de la Fama","concession":"Autopista Central","comuna":"Huechuraba / Conchalí","region":"Metropolitana","lat":-33.38,"lon":-70.66,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2497},{"node_id":"AC-14","name":"Alameda / Río Mapocho (Eje Velásquez)","concession":"Autopista Central","comuna":"Quinta Normal / Renca","region":"Metropolitana","lat":-33.44,"lon":-70.71,"category_code":"BUS_CAMION_GENERAL","amount_clp":854},{"node_id":"AC-14","name":"Alameda / Río Mapocho (Eje Velásquez)","concession":"Autopista Central","comuna":"Quinta Normal / Renca","region":"Metropolitana","lat":-33.44,"lon":-70.71,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1191},{"node_id":"AC-03","name":"Alameda (Av. B. O'Higgins)","concession":"Autopista Central","comuna":"Estación Central / Santiago","region":"Metropolitana","lat":-33.453273,"lon":-70.650025,"category_code":"BUS_CAMION_GENERAL","amount_clp":1476},{"node_id":"AC-03","name":"Alameda (Av. B. O'Higgins)","concession":"Autopista Central","comuna":"Estación Central / Santiago","region":"Metropolitana","lat":-33.453273,"lon":-70.650025,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2214},{"node_id":"AC-13","name":"C. Valdovinos / Alameda (Eje Velásquez)","concession":"Autopista Central","comuna":"Cerrillos / Estación Central","region":"Metropolitana","lat":-33.49,"lon":-70.71,"category_code":"BUS_CAMION_GENERAL","amount_clp":777},{"node_id":"AC-13","name":"C. Valdovinos / Alameda (Eje Velásquez)","concession":"Autopista Central","comuna":"Cerrillos / Estación Central","region":"Metropolitana","lat":-33.49,"lon":-70.71,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1036},{"node_id":"AC-15","name":"Río Mapocho / Ruta 5 Norte (Eje Velásquez)","concession":"Autopista Central","comuna":"Renca / Quilicura","region":"Metropolitana","lat":-33.4,"lon":-70.715,"category_code":"BUS_CAMION_GENERAL","amount_clp":1383},{"node_id":"AC-15","name":"Río Mapocho / Ruta 5 Norte (Eje Velásquez)","concession":"Autopista Central","comuna":"Renca / Quilicura","region":"Metropolitana","lat":-33.4,"lon":-70.715,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1844},{"node_id":"VN-01","name":"Pórtico 15 - El Salto/Recoleta","concession":"Autopista Vespucio Norte","comuna":"Huechuraba","region":"Metropolitana","lat":-33.388479,"lon":-70.633128,"category_code":"BUS_CAMION_GENERAL","amount_clp":563},{"node_id":"VN-01","name":"Pórtico 15 - El Salto/Recoleta","concession":"Autopista Vespucio Norte","comuna":"Huechuraba","region":"Metropolitana","lat":-33.388479,"lon":-70.633128,"category_code":"CAMION_CON_REMOLQUE","amount_clp":844},{"node_id":"VN-02","name":"Pórtico 13 - Recoleta/Pedro Fontova","concession":"Autopista Vespucio Norte","comuna":"Conchalí","region":"Metropolitana","lat":-33.371231,"lon":-70.671322,"category_code":"BUS_CAMION_GENERAL","amount_clp":1648},{"node_id":"VN-02","name":"Pórtico 13 - Recoleta/Pedro Fontova","concession":"Autopista Vespucio Norte","comuna":"Conchalí","region":"Metropolitana","lat":-33.371231,"lon":-70.671322,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2472},{"node_id":"VN-03","name":"Pórtico 11 - Pedro Fontova/Ruta 5 Norte","concession":"Autopista Vespucio Norte","comuna":"Conchalí","region":"Metropolitana","lat":-33.375556,"lon":-70.74765,"category_code":"BUS_CAMION_GENERAL","amount_clp":904},{"node_id":"VN-03","name":"Pórtico 11 - Pedro Fontova/Ruta 5 Norte","concession":"Autopista Vespucio Norte","comuna":"Conchalí","region":"Metropolitana","lat":-33.375556,"lon":-70.74765,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1357},{"node_id":"VN-06","name":"Pórtico 8 - Ruta 5 Norte/Condell","concession":"Autopista Vespucio Norte","comuna":"Quilicura","region":"Metropolitana","lat":-33.38,"lon":-70.73,"category_code":"BUS_CAMION_GENERAL","amount_clp":1558},{"node_id":"VN-06","name":"Pórtico 8 - Ruta 5 Norte/Condell","concession":"Autopista Vespucio Norte","comuna":"Quilicura","region":"Metropolitana","lat":-33.38,"lon":-70.73,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2336},{"node_id":"VN-07","name":"Pórtico 6 - Condell/Costanera Norte","concession":"Autopista Vespucio Norte","comuna":"Renca / Quilicura","region":"Metropolitana","lat":-33.4,"lon":-70.71,"category_code":"BUS_CAMION_GENERAL","amount_clp":1266},{"node_id":"VN-07","name":"Pórtico 6 - Condell/Costanera Norte","concession":"Autopista Vespucio Norte","comuna":"Renca / Quilicura","region":"Metropolitana","lat":-33.4,"lon":-70.71,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1899},{"node_id":"VN-09","name":"Pórtico 2/16 - Ruta 68/Los Mares/Santa Elena","concession":"Autopista Vespucio Norte","comuna":"Pudahuel / Maipú","region":"Metropolitana","lat":-33.464006,"lon":-70.757161,"category_code":"BUS_CAMION_GENERAL","amount_clp":1085},{"node_id":"VN-09","name":"Pórtico 2/16 - Ruta 68/Los Mares/Santa Elena","concession":"Autopista Vespucio Norte","comuna":"Pudahuel / Maipú","region":"Metropolitana","lat":-33.464006,"lon":-70.757161,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1628},{"node_id":"VN-10","name":"Pórtico 17/1 - Los Mares/Ruta 78/Santa Elena","concession":"Autopista Vespucio Norte","comuna":"Maipú","region":"Metropolitana","lat":-33.478713,"lon":-70.754997,"category_code":"BUS_CAMION_GENERAL","amount_clp":1568},{"node_id":"VN-10","name":"Pórtico 17/1 - Los Mares/Ruta 78/Santa Elena","concession":"Autopista Vespucio Norte","comuna":"Maipú","region":"Metropolitana","lat":-33.478713,"lon":-70.754997,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2351},{"node_id":"VN-05","name":"Pórtico 7 - Condell/Lo Echevers","concession":"Autopista Vespucio Norte","comuna":"Quilicura","region":"Metropolitana","lat":-33.381,"lon":-70.735,"category_code":"BUS_CAMION_GENERAL","amount_clp":314},{"node_id":"VN-05","name":"Pórtico 7 - Condell/Lo Echevers","concession":"Autopista Vespucio Norte","comuna":"Quilicura","region":"Metropolitana","lat":-33.381,"lon":-70.735,"category_code":"CAMION_CON_REMOLQUE","amount_clp":470},{"node_id":"VN-04","name":"Pórtico 9 - Lo Echevers/Ruta 5 Norte","concession":"Autopista Vespucio Norte","comuna":"Quilicura","region":"Metropolitana","lat":-33.376064,"lon":-70.748727,"category_code":"BUS_CAMION_GENERAL","amount_clp":1646},{"node_id":"VN-04","name":"Pórtico 9 - Lo Echevers/Ruta 5 Norte","concession":"Autopista Vespucio Norte","comuna":"Quilicura","region":"Metropolitana","lat":-33.376064,"lon":-70.748727,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2469},{"node_id":"VN-12","name":"Pórtico 10 - Ruta 5 Norte/Pedro Fontova","concession":"Autopista Vespucio Norte","comuna":"Conchalí","region":"Metropolitana","lat":-33.373,"lon":-70.69,"category_code":"BUS_CAMION_GENERAL","amount_clp":1206},{"node_id":"VN-12","name":"Pórtico 10 - Ruta 5 Norte/Pedro Fontova","concession":"Autopista Vespucio Norte","comuna":"Conchalí","region":"Metropolitana","lat":-33.373,"lon":-70.69,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1809},{"node_id":"VN-11","name":"Pórtico 12/14 - Pedro Fontova/Guanaco/El Salto","concession":"Autopista Vespucio Norte","comuna":"Huechuraba","region":"Metropolitana","lat":-33.38,"lon":-70.645,"category_code":"BUS_CAMION_GENERAL","amount_clp":829},{"node_id":"VN-11","name":"Pórtico 12/14 - Pedro Fontova/Guanaco/El Salto","concession":"Autopista Vespucio Norte","comuna":"Huechuraba","region":"Metropolitana","lat":-33.38,"lon":-70.645,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1244},{"node_id":"VS-01","name":"Pórtico 1.3 - 2ª Transversal/Camino a Melipilla","concession":"Autopista Vespucio Sur","comuna":"San Bernardo","region":"Metropolitana","lat":-33.595,"lon":-70.71,"category_code":"BUS_CAMION_GENERAL","amount_clp":2130},{"node_id":"VS-01","name":"Pórtico 1.3 - 2ª Transversal/Camino a Melipilla","concession":"Autopista Vespucio Sur","comuna":"San Bernardo","region":"Metropolitana","lat":-33.595,"lon":-70.71,"category_code":"CAMION_CON_REMOLQUE","amount_clp":3196},{"node_id":"VS-02","name":"Pórtico 2.2 - Gral. Velásquez/Ruta 5","concession":"Autopista Vespucio Sur","comuna":"San Bernardo","region":"Metropolitana","lat":-33.57,"lon":-70.705,"category_code":"BUS_CAMION_GENERAL","amount_clp":1153},{"node_id":"VS-02","name":"Pórtico 2.2 - Gral. Velásquez/Ruta 5","concession":"Autopista Vespucio Sur","comuna":"San Bernardo","region":"Metropolitana","lat":-33.57,"lon":-70.705,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1730},{"node_id":"VS-03","name":"Pórtico 3.4/3.2 - Ruta 5/Gran Avenida/Santa Rosa","concession":"Autopista Vespucio Sur","comuna":"La Cisterna / El Bosque","region":"Metropolitana","lat":-33.545,"lon":-70.67,"category_code":"BUS_CAMION_GENERAL","amount_clp":1186},{"node_id":"VS-03","name":"Pórtico 3.4/3.2 - Ruta 5/Gran Avenida/Santa Rosa","concession":"Autopista Vespucio Sur","comuna":"La Cisterna / El Bosque","region":"Metropolitana","lat":-33.545,"lon":-70.67,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1779},{"node_id":"VS-04","name":"Pórtico 4.3/4.2 - Coronel/Santa Julia/V. Mackenna","concession":"Autopista Vespucio Sur","comuna":"La Florida","region":"Metropolitana","lat":-33.52,"lon":-70.61,"category_code":"BUS_CAMION_GENERAL","amount_clp":181},{"node_id":"VS-04","name":"Pórtico 4.3/4.2 - Coronel/Santa Julia/V. Mackenna","concession":"Autopista Vespucio Sur","comuna":"La Florida","region":"Metropolitana","lat":-33.52,"lon":-70.61,"category_code":"CAMION_CON_REMOLQUE","amount_clp":271},{"node_id":"VS-05","name":"Pórtico 5.4/5.2 - Las Torres/Quilín/Grecia","concession":"Autopista Vespucio Sur","comuna":"Peñalolén / Macul","region":"Metropolitana","lat":-33.488371,"lon":-70.580436,"category_code":"BUS_CAMION_GENERAL","amount_clp":1347},{"node_id":"VS-05","name":"Pórtico 5.4/5.2 - Las Torres/Quilín/Grecia","concession":"Autopista Vespucio Sur","comuna":"Peñalolén / Macul","region":"Metropolitana","lat":-33.488371,"lon":-70.580436,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2020},{"node_id":"CN-01","name":"Puente Padre Arteaga / P. San Francisco","concession":"Costanera Norte","comuna":"Recoleta / Providencia","region":"Metropolitana","lat":-33.427,"lon":-70.63,"category_code":"BUS_CAMION_GENERAL","amount_clp":1167},{"node_id":"CN-01","name":"Puente Padre Arteaga / P. San Francisco","concession":"Costanera Norte","comuna":"Recoleta / Providencia","region":"Metropolitana","lat":-33.427,"lon":-70.63,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1750},{"node_id":"CN-02","name":"Puente Lo Saldes","concession":"Costanera Norte","comuna":"Providencia / Vitacura","region":"Metropolitana","lat":-33.40924,"lon":-70.605446,"category_code":"BUS_CAMION_GENERAL","amount_clp":1512},{"node_id":"CN-02","name":"Puente Lo Saldes","concession":"Costanera Norte","comuna":"Providencia / Vitacura","region":"Metropolitana","lat":-33.40924,"lon":-70.605446,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2269},{"node_id":"CN-03","name":"Salida Bellavista","concession":"Costanera Norte","comuna":"Providencia","region":"Metropolitana","lat":-33.433,"lon":-70.625,"category_code":"BUS_CAMION_GENERAL","amount_clp":910},{"node_id":"CN-03","name":"Salida Bellavista","concession":"Costanera Norte","comuna":"Providencia","region":"Metropolitana","lat":-33.433,"lon":-70.625,"category_code":"CAMION_CON_REMOLQUE","amount_clp":1366},{"node_id":"CN-04","name":"Vivaceta","concession":"Costanera Norte","comuna":"Independencia","region":"Metropolitana","lat":-33.418,"lon":-70.665,"category_code":"BUS_CAMION_GENERAL","amount_clp":1529},{"node_id":"CN-04","name":"Vivaceta","concession":"Costanera Norte","comuna":"Independencia","region":"Metropolitana","lat":-33.418,"lon":-70.665,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2294},{"node_id":"CN-05","name":"Américo Vespucio Poniente (Costanera)","concession":"Costanera Norte","comuna":"Quinta Normal / Renca","region":"Metropolitana","lat":-33.42,"lon":-70.73,"category_code":"BUS_CAMION_GENERAL","amount_clp":1406},{"node_id":"CN-05","name":"Américo Vespucio Poniente (Costanera)","concession":"Costanera Norte","comuna":"Quinta Normal / Renca","region":"Metropolitana","lat":-33.42,"lon":-70.73,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2110},{"node_id":"CN-06","name":"Estoril / Las Tranqueras (Eje Kennedy)","concession":"Costanera Norte","comuna":"Vitacura / Las Condes","region":"Metropolitana","lat":-33.395,"lon":-70.56,"category_code":"BUS_CAMION_GENERAL","amount_clp":1949},{"node_id":"CN-06","name":"Estoril / Las Tranqueras (Eje Kennedy)","concession":"Costanera Norte","comuna":"Vitacura / Las Condes","region":"Metropolitana","lat":-33.395,"lon":-70.56,"category_code":"CAMION_CON_REMOLQUE","amount_clp":2923}]`);
+
+const TOLL_CATEGORIES = [
+  {code:"LIVIANO", label:"Liviano (auto/camioneta sin remolque)"},
+  {code:"LIVIANO_CON_REMOLQUE", label:"Liviano con remolque / doble rueda"},
+  {code:"BUS_CAMION_2_EJES", label:"Bus/camión 2 ejes"},
+  {code:"BUS_CAMION_MAS_2_EJES", label:"Bus/camión más de 2 ejes (sin remolque)"},
+  {code:"BUS_CAMION_GENERAL", label:"Bus/camión (categoría única)"},
+  {code:"CAMION_CON_REMOLQUE", label:"Camión con remolque / tractocamión articulado"},
+  {code:"SOBREDIMENSIONADO", label:"Sobredimensionado"}
+];
+
+function fmtCLP(n){
+  if(isNaN(n)) n=0;
+  return "$" + Math.round(n).toLocaleString('es-CL');
+}
+
+// ---------------- AUTO DISTANCE (OpenStreetMap Nominatim + OSRM, sin API key) ----------------
+const geocodeCache = {};
+
+async function geocode(place){
+  const key = place.trim().toLowerCase();
+  if(geocodeCache[key]) return geocodeCache[key];
+  const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=cl&q=${encodeURIComponent(place + ', Chile')}`;
+  const resp = await fetch(url, {headers:{'Accept':'application/json'}});
+  if(!resp.ok) throw new Error('geocode');
+  const data = await resp.json();
+  if(!data.length) return null;
+  const result = {lat:parseFloat(data[0].lat), lon:parseFloat(data[0].lon), display:data[0].display_name};
+  geocodeCache[key] = result;
+  return result;
+}
+
+// Decodificador de polyline (algoritmo estándar de Google, precisión 1e-5, usado por OSRM por defecto)
+function decodePolyline(str){
+  let index = 0, lat = 0, lon = 0, coords = [];
+  while(index < str.length){
+    let b, shift = 0, result = 0;
+    do{ b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; }while(b >= 0x20);
+    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+    shift = 0; result = 0;
+    do{ b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; }while(b >= 0x20);
+    lon += (result & 1) ? ~(result >> 1) : (result >> 1);
+    coords.push([lat/1e5, lon/1e5]);
+  }
+  return coords;
+}
+
+// Devuelve {distanceKm, coords:[[lat,lon],...]} usando la geometría de la ruta (polyline, liviano y confiable en rutas largas)
+async function fetchRouteInfo(origenTxt, destinoTxt){
+  const [o, d] = await Promise.all([geocode(origenTxt), geocode(destinoTxt)]);
+  if(!o) throw new Error(`No se encontró "${origenTxt}"`);
+  if(!d) throw new Error(`No se encontró "${destinoTxt}"`);
+  const url = `https://router.project-osrm.org/route/v1/driving/${o.lon},${o.lat};${d.lon},${d.lat}?overview=full`;
+  const resp = await fetch(url);
+  if(!resp.ok) throw new Error('routing (' + resp.status + ')');
+  const data = await resp.json();
+  if(!data.routes || !data.routes.length) throw new Error('Sin ruta disponible');
+  const route = data.routes[0];
+  const coords = decodePolyline(route.geometry);
+  return {distanceKm: route.distance/1000, coords};
+}
+
+// Mantener compatibilidad simple cuando solo se necesita el km
+async function routeDistanceKm(origenTxt, destinoTxt){
+  const info = await fetchRouteInfo(origenTxt, destinoTxt);
+  return info.distanceKm;
+}
+
+function sleep(ms){ return new Promise(res=>setTimeout(res, ms)); }
+
+// ---------------- PEAJES AUTOMÁTICOS (base de datos MOP) ----------------
+const TOLL_MATCH_THRESHOLD_KM = 1.2;  // se marca como "detectado" automáticamente
+const TOLL_NEARBY_THRESHOLD_KM = 4;   // se muestra como "candidato cercano" para verificar a mano
+
+function haversineKm(lat1, lon1, lat2, lon2){
+  const R = 6371;
+  const dLat = (lat2-lat1) * Math.PI/180;
+  const dLon = (lon2-lon1) * Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// Para cada pórtico de la categoría dada, calcula su distancia mínima a la ruta.
+// Devuelve TODOS los candidatos dentro de TOLL_NEARBY_THRESHOLD_KM, marcados como matched sí están dentro del umbral de detección.
+function detectTollsOnRoute(routeCoords, categoryCode){
+  if(!routeCoords || !routeCoords.length) return [];
+  const sampled = routeCoords.filter((_,i)=> i % 2 === 0);
+  const candidates = TOLL_NODES.filter(n => n.category_code === categoryCode);
+  const results = [];
+  for(const node of candidates){
+    let minDist = Infinity;
+    for(const [lat,lon] of sampled){
+      const dist = haversineKm(node.lat, node.lon, lat, lon);
+      if(dist < minDist) minDist = dist;
+      if(minDist < 0.05) break;
+    }
+    if(minDist <= TOLL_NEARBY_THRESHOLD_KM){
+      results.push({
+        node_id: node.node_id, name:node.name, concession:node.concession, comuna:node.comuna,
+        amount_clp:node.amount_clp, distKm: Math.round(minDist*100)/100,
+        matched: minDist <= TOLL_MATCH_THRESHOLD_KM
+      });
+    }
+  }
+  results.sort((a,b)=> a.distKm - b.distKm);
+  return results;
+}
+
+// ---------------- TABS ----------------
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-'+btn.dataset.tab).classList.add('active');
+  });
+});
+
+// ---------------- TRUCKS TABLE ----------------
+function renderTrucks(){
+  const tbody = document.querySelector('#trucks-table tbody');
+  tbody.innerHTML = '';
+  trucks.forEach((t, i)=>{
+    const tr = document.createElement('tr');
+    const catOptions = TOLL_CATEGORIES.map(c=>`<option value="${c.code}" ${c.code===t.tollCategory?'selected':''}>${c.label}</option>`).join('');
+    tr.innerHTML = `
+      <td><input class="name-input" data-i="${i}" data-f="name" value="${t.name}"></td>
+      <td><input data-i="${i}" data-f="ton" type="number" step="0.1" value="${t.ton}"></td>
+      <td><input data-i="${i}" data-f="m3" type="number" step="0.1" value="${t.m3}"></td>
+      <td><input data-i="${i}" data-f="ratePerKm" type="number" step="1" value="${t.ratePerKm}"></td>
+      <td><input data-i="${i}" data-f="kmPerL" type="number" step="0.1" value="${t.kmPerL}"></td>
+      <td><select data-i="${i}" data-f="tollCategory" class="toll-cat-select">${catOptions}</select></td>
+      <td><button class="rm-btn" data-i="${i}" title="Eliminar">✕</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('input').forEach(inp=>{
+    inp.addEventListener('input', e=>{
+      const i = +e.target.dataset.i, f = e.target.dataset.f;
+      trucks[i][f] = (f==='name') ? e.target.value : parseFloat(e.target.value)||0;
+      populateTruckSelect();
+    });
+  });
+  tbody.querySelectorAll('.toll-cat-select').forEach(sel=>{
+    sel.addEventListener('change', e=>{
+      const i = +e.target.dataset.i;
+      trucks[i].tollCategory = e.target.value;
+    });
+  });
+  tbody.querySelectorAll('.rm-btn').forEach(b=>{
+    b.addEventListener('click', e=>{
+      trucks.splice(+e.target.dataset.i,1);
+      renderTrucks();
+      populateTruckSelect();
+    });
+  });
+}
+document.getElementById('btn-add-truck').addEventListener('click', ()=>{
+  trucks.push({name:"Nuevo tipo", ton:0, m3:0, ratePerKm:0, kmPerL:0, tollCategory:"BUS_CAMION_GENERAL"});
+  renderTrucks();
+  populateTruckSelect();
+});
+
+function populateTruckSelect(){
+  const sel = document.getElementById('ind-camion');
+  const current = sel.value;
+  sel.innerHTML = trucks.map(t=>`<option value="${t.name}">${t.name} (${t.ton} ton / ${t.m3} m³)</option>`).join('');
+  if(trucks.some(t=>t.name===current)) sel.value = current;
+}
+
+// ---------------- GOOGLE MAPS LINK ----------------
+function updateMapsLink(){
+  const o = document.getElementById('ind-origen').value.trim();
+  const d = document.getElementById('ind-destino').value.trim();
+  const link = document.getElementById('ind-maps-link');
+  if(o && d){
+    link.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}&travelmode=driving`;
+  } else {
+    link.href = '#';
+  }
+}
+document.getElementById('ind-origen').addEventListener('input', updateMapsLink);
+document.getElementById('ind-destino').addEventListener('input', updateMapsLink);
+
+function renderTollChecklist(candidates){
+  const card = document.getElementById('ind-peajes-card');
+  const list = document.getElementById('ind-peajes-list');
+  if(!candidates.length){
+    card.style.display = 'block';
+    list.innerHTML = '<p class="hint">No se encontraron pórticos de la base MOP cerca de esta ruta. Ingresa el peaje manualmente.</p>';
+    document.getElementById('ind-peajes-sum').textContent = fmtCLP(0);
+    return;
+  }
+  card.style.display = 'block';
+  list.innerHTML = candidates.map((c,i)=>`
+    <div class="toll-row ${c.matched?'':'not-matched'}">
+      <input type="checkbox" data-i="${i}" ${c.matched?'checked':''}>
+      <div class="toll-name">${c.name}<small>${c.concession} · ${c.comuna}</small></div>
+      <div class="toll-dist">${c.distKm} km</div>
+      <div class="toll-amt">${fmtCLP(c.amount_clp)}</div>
+    </div>
+  `).join('');
+  list.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    cb.addEventListener('change', ()=> updateTollSum(candidates));
+  });
+  updateTollSum(candidates);
+}
+
+function updateTollSum(candidates){
+  const list = document.getElementById('ind-peajes-list');
+  let sum = 0;
+  list.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    if(cb.checked) sum += candidates[+cb.dataset.i].amount_clp;
+  });
+  document.getElementById('ind-peajes-sum').textContent = fmtCLP(sum);
+  document.getElementById('ind-peaje').value = sum;
+}
+
+document.getElementById('btn-auto-distancia').addEventListener('click', async ()=>{
+  const origen = document.getElementById('ind-origen').value.trim();
+  const destino = document.getElementById('ind-destino').value.trim();
+  const status = document.getElementById('ind-distancia-status');
+  const btn = document.getElementById('btn-auto-distancia');
+  const truckName = document.getElementById('ind-camion').value;
+  const truck = trucks.find(t=>t.name===truckName);
+  if(!origen || !destino){
+    status.textContent = 'Completa origen y destino primero.';
+    return;
+  }
+  btn.disabled = true;
+  status.textContent = 'Calculando ruta...';
+  document.getElementById('ind-peajes-card').style.display = 'none';
+  try{
+    const info = await fetchRouteInfo(origen, destino);
+    document.getElementById('ind-distancia').value = info.distanceKm.toFixed(1);
+    let msg = `Ruta por carretera: ${info.distanceKm.toFixed(1)} km (OpenStreetMap/OSRM), ${info.coords.length} puntos de trazado.`;
+    if(truck){
+      const candidates = detectTollsOnRoute(info.coords, truck.tollCategory);
+      renderTollChecklist(candidates);
+      const matched = candidates.filter(c=>c.matched);
+      msg += matched.length
+        ? ` ${matched.length} peaje(s) detectado(s) directamente, ${candidates.length - matched.length} candidato(s) cercano(s) para revisar abajo.`
+        : ` No hay coincidencias directas; revisa los ${candidates.length} candidato(s) cercano(s) listados abajo (si hay alguno).`;
+    } else {
+      msg += ' Selecciona un tipo de camión para detectar peajes.';
+    }
+    status.textContent = msg;
+  }catch(err){
+    status.textContent = `No se pudo calcular automáticamente (${err.message}). Ingresa el km y el peaje manualmente.`;
+  }finally{
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('btn-aplicar-peajes').addEventListener('click', ()=>{
+  const sum = document.getElementById('ind-peajes-sum').textContent;
+  document.getElementById('ind-distancia-status').textContent = `Peaje aplicado: ${sum}.`;
+});
+
+// ---------------- CALC CORE ----------------
+function calcQuote({distanciaKm, viajes, truck, precioDiesel, margenPct, peaje, idaVuelta, ivaPct=0}){
+  const factor = idaVuelta ? 2 : 1;
+  const kmTotal = distanciaKm * factor;
+  const costoBase = truck.ratePerKm * kmTotal;
+  const litros = truck.kmPerL > 0 ? kmTotal / truck.kmPerL : 0;
+  const costoCombustible = litros * precioDiesel;
+  const costoPeaje = peaje * factor;
+  const subtotalViaje = costoBase + costoCombustible + costoPeaje;
+  const subtotalConMargen = subtotalViaje * (1 + margenPct/100);
+  const neto = subtotalConMargen * viajes;
+  const ivaMonto = neto * (ivaPct/100);
+  const total = neto + ivaMonto;
+  return {kmTotal, costoBase, costoCombustible, costoPeaje, subtotalViaje, subtotalConMargen, neto, ivaMonto, ivaPct, total, litros};
+}
+
+// ---------------- INDIVIDUAL ----------------
+document.getElementById('btn-calcular').addEventListener('click', ()=>{
+  const distanciaKm = parseFloat(document.getElementById('ind-distancia').value)||0;
+  const viajes = parseInt(document.getElementById('ind-viajes').value)||1;
+  const truckName = document.getElementById('ind-camion').value;
+  const truck = trucks.find(t=>t.name===truckName);
+  const precioDiesel = parseFloat(document.getElementById('ind-precio-diesel').value)||0;
+  const margenPct = parseFloat(document.getElementById('ind-margen').value)||0;
+  const peaje = parseFloat(document.getElementById('ind-peaje').value)||0;
+  const idaVuelta = document.getElementById('ind-ida-vuelta').checked;
+  const ivaPct = document.getElementById('ind-iva').checked ? (parseFloat(document.getElementById('ind-iva-pct').value)||0) : 0;
+
+  if(!truck || distanciaKm<=0){
+    alert('Ingresa distancia y selecciona un tipo de camión.');
+    return;
+  }
+
+  const r = calcQuote({distanciaKm, viajes, truck, precioDiesel, margenPct, peaje, idaVuelta, ivaPct});
+
+  document.getElementById('ind-route-sign').innerHTML =
+    `${document.getElementById('ind-origen').value || '—'} <span class="arrow">→</span> ${document.getElementById('ind-destino').value || '—'}`;
+
+  document.getElementById('ind-breakdown').innerHTML = `
+    <div class="breakdown-line"><span>Camión</span><span class="val">${truck.name}</span></div>
+    <div class="breakdown-line"><span>Km totales (${idaVuelta?'ida y vuelta':'ida'} × ${viajes} viaje${viajes>1?'s':''})</span><span class="val mono">${(r.kmTotal*viajes).toLocaleString('es-CL')} km</span></div>
+    <div class="breakdown-line"><span>Tarifa base ($${truck.ratePerKm}/km)</span><span class="val mono">${fmtCLP(r.costoBase)}</span></div>
+    <div class="breakdown-line"><span>Combustible (${r.litros.toFixed(1)} L)</span><span class="val mono">${fmtCLP(r.costoCombustible)}</span></div>
+    <div class="breakdown-line"><span>Peaje</span><span class="val mono">${fmtCLP(r.costoPeaje)}</span></div>
+    <div class="breakdown-line"><span>Subtotal por viaje + margen (${margenPct}%)</span><span class="val mono">${fmtCLP(r.subtotalConMargen)}</span></div>
+    <div class="breakdown-line"><span>Neto (${viajes} viaje${viajes>1?'s':''})</span><span class="val mono">${fmtCLP(r.neto)}</span></div>
+    <div class="breakdown-line"><span>IVA (${r.ivaPct}%)</span><span class="val mono">${fmtCLP(r.ivaMonto)}</span></div>
+    <div class="breakdown-line total"><span>Total</span><span class="val">${fmtCLP(r.total)}</span></div>
+  `;
+  document.getElementById('ind-resultado').style.display = 'block';
+});
+
+// ---------------- BATCH: PLANTILLA ----------------
+document.getElementById('btn-plantilla').addEventListener('click', ()=>{
+  const headers = ["Origen","Destino","Tipo_Camion","Cantidad_Viajes","Distancia_KM","Peaje_CLP"];
+  const example = ["Santiago","La Serena","Rabón",2,470,8500];
+  const ws = XLSX.utils.aoa_to_sheet([headers, example]);
+  ws['!cols'] = [{wch:16},{wch:16},{wch:26},{wch:16},{wch:14},{wch:12}];
+
+  const truckNames = trucks.map(t=>[t.name, t.ton, t.m3, t.ratePerKm, t.kmPerL]);
+  const ws2 = XLSX.utils.aoa_to_sheet([["Nombre exacto a usar","Ton","m³","$/km","Km/L"], ...truckNames]);
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Cotizacion");
+  XLSX.utils.book_append_sheet(wb, ws2, "Camiones disponibles");
+  XLSX.writeFile(wb, "plantilla_cotizacion_traslados.xlsx");
+});
+
+// ---------------- BATCH: UPLOAD & CALC ----------------
+let batchRows = [];
+
+function handleFile(file){
+  document.getElementById('file-name').textContent = file.name;
+  const reader = new FileReader();
+  reader.onload = (e)=>{
+    const wb = XLSX.read(e.target.result, {type:'array'});
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const data = XLSX.utils.sheet_to_json(ws, {defval:""});
+    processBatch(data);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function processBatch(rows){
+  const precioDiesel = parseFloat(document.getElementById('masiva-precio-diesel').value)||0;
+  const margenPct = parseFloat(document.getElementById('masiva-margen').value)||0;
+  const ivaPct = document.getElementById('masiva-iva').checked ? (parseFloat(document.getElementById('masiva-iva-pct').value)||0) : 0;
+
+  batchRows = rows.map(row=>{
+    const origen = String(row.Origen||"").trim();
+    const destino = String(row.Destino||"").trim();
+    const tipoCamion = String(row.Tipo_Camion||"").trim();
+    const viajes = parseInt(row.Cantidad_Viajes)||1;
+    const distanciaKm = parseFloat(row.Distancia_KM)||0;
+    const peaje = parseFloat(row.Peaje_CLP)||0;
+    const peajeDetalle = String(row.Peaje_Detalle||"").trim();
+
+    const truck = trucks.find(t=>t.name.toLowerCase()===tipoCamion.toLowerCase());
+    let error = null;
+    if(!truck) error = "Camión no encontrado";
+    else if(distanciaKm<=0) error = "Falta distancia";
+
+    let result = null;
+    if(!error){
+      result = calcQuote({distanciaKm, viajes, truck, precioDiesel, margenPct, peaje, idaVuelta:false, ivaPct});
+    }
+    return {origen, destino, tipoCamion, viajes, distanciaKm, peaje, peajeDetalle, error, result};
+  });
+
+  renderBatch();
+}
+
+function renderBatch(){
+  const tbody = document.querySelector('#masiva-table tbody');
+  tbody.innerHTML = '';
+  let totalLote = 0;
+  batchRows.forEach(r=>{
+    const tr = document.createElement('tr');
+    const total = r.result ? r.result.total : 0;
+    totalLote += total;
+    tr.innerHTML = `
+      <td>${r.origen}</td>
+      <td>${r.destino}</td>
+      <td>${r.tipoCamion}</td>
+      <td class="mono">${r.viajes}</td>
+      <td class="mono">${r.distanciaKm||'—'}</td>
+      <td>${r.error ? `<span class="status-badge err">${r.error}</span>` : `<span class="status-badge ok">OK</span>`}</td>
+      <td style="max-width:220px; font-size:12px; color:var(--ink-soft);">${r.peajeDetalle || (r.peaje ? 'manual' : '—')}</td>
+      <td class="mono">${r.result ? fmtCLP(r.result.neto) : '—'}</td>
+      <td class="mono">${r.result ? fmtCLP(r.result.ivaMonto) : '—'}</td>
+      <td class="mono">${r.result ? fmtCLP(r.result.total) : '—'}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+  document.getElementById('masiva-total').textContent = fmtCLP(totalLote);
+  document.getElementById('masiva-resultado').style.display = 'block';
+}
+
+document.getElementById('file-input').addEventListener('change', e=>{
+  if(e.target.files[0]) handleFile(e.target.files[0]);
+});
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover', e=>{e.preventDefault(); dropZone.classList.add('dragover');});
+dropZone.addEventListener('dragleave', ()=> dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e=>{
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+
+// recalc batch if global params change after upload
+['masiva-precio-diesel','masiva-margen','masiva-iva','masiva-iva-pct'].forEach(id=>{
+  document.getElementById(id).addEventListener('change', ()=>{
+    if(batchRows.length) processBatch(batchRows.map(r=>({
+      Origen:r.origen, Destino:r.destino, Tipo_Camion:r.tipoCamion,
+      Cantidad_Viajes:r.viajes, Distancia_KM:r.distanciaKm, Peaje_CLP:r.peaje, Peaje_Detalle:r.peajeDetalle
+    })));
+  });
+});
+
+document.getElementById('btn-auto-distancias-lote').addEventListener('click', async ()=>{
+  const status = document.getElementById('masiva-distancia-status');
+  const btn = document.getElementById('btn-auto-distancias-lote');
+  const pendientes = batchRows.filter(r =>
+    ((!r.distanciaKm || r.distanciaKm<=0) || (!r.peaje || r.peaje<=0)) && r.origen && r.destino
+  );
+  if(!pendientes.length){
+    status.textContent = 'No hay filas pendientes de distancia o peaje (o falta origen/destino).';
+    return;
+  }
+  btn.disabled = true;
+  let ok=0, fail=0, tollsFound=0;
+  for(let i=0; i<pendientes.length; i++){
+    const r = pendientes[i];
+    status.textContent = `Calculando ${i+1}/${pendientes.length}: ${r.origen} → ${r.destino}...`;
+    try{
+      const info = await fetchRouteInfo(r.origen, r.destino);
+      if(!r.distanciaKm || r.distanciaKm<=0) r.distanciaKm = Math.round(info.distanceKm*10)/10;
+      if(!r.peaje || r.peaje<=0){
+        const truck = trucks.find(t=>t.name.toLowerCase()===r.tipoCamion.toLowerCase());
+        if(truck){
+          const candidates = detectTollsOnRoute(info.coords, truck.tollCategory).filter(c=>c.matched);
+          r.peaje = candidates.reduce((s,c)=> s+c.amount_clp, 0);
+          r.peajeDetalle = candidates.map(c=>c.name).join(' + ');
+          if(candidates.length) tollsFound++;
+        }
+      }
+      ok++;
+    }catch(err){
+      r.error = 'No se encontró ruta automática';
+      fail++;
+    }
+    await sleep(1100); // respeta el límite de uso justo de Nominatim (~1 req/seg)
+  }
+  // recalcular con los km/peajes ya completados
+  processBatch(batchRows.map(r=>({
+    Origen:r.origen, Destino:r.destino, Tipo_Camion:r.tipoCamion,
+    Cantidad_Viajes:r.viajes, Distancia_KM:r.distanciaKm, Peaje_CLP:r.peaje, Peaje_Detalle:r.peajeDetalle
+  })));
+  status.textContent = `Listo: ${ok} fila(s) completadas (${tollsFound} con peajes detectados), ${fail} sin ruta encontrada. Fuente: OpenStreetMap/OSRM + base de peajes MOP 2026 — verifica los casos importantes.`;
+  btn.disabled = false;
+});
+
+document.getElementById('btn-exportar').addEventListener('click', ()=>{
+  const headers = ["Origen","Destino","Tipo_Camion","Cantidad_Viajes","Distancia_KM","Peaje_CLP","Peajes_Detectados","Estado","Neto_CLP","IVA_CLP","Total_CLP"];
+  const aoa = [headers, ...batchRows.map(r=>[
+    r.origen, r.destino, r.tipoCamion, r.viajes, r.distanciaKm, r.peaje, r.peajeDetalle || "",
+    r.error || "OK",
+    r.result ? Math.round(r.result.neto) : "",
+    r.result ? Math.round(r.result.ivaMonto) : "",
+    r.result ? Math.round(r.result.total) : ""
+  ])];
+  const totalLote = batchRows.reduce((s,r)=> s + (r.result?r.result.total:0), 0);
+  aoa.push([]);
+  aoa.push(["","","","","","","","","","TOTAL LOTE", Math.round(totalLote)]);
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{wch:16},{wch:16},{wch:26},{wch:14},{wch:12},{wch:12},{wch:30},{wch:12},{wch:14},{wch:14},{wch:14}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Cotizacion");
+  XLSX.writeFile(wb, "cotizacion_traslados.xlsx");
+});
+
+// ---------------- INIT ----------------
+renderTrucks();
+populateTruckSelect();
+updateMapsLink();
+</script>
+
+</body>
+</html>
