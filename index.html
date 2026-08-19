@@ -135,6 +135,21 @@
     outline:2px solid var(--data);
     outline-offset:1px;
   }
+  .field-label-row{display:flex; align-items:center; justify-content:space-between; margin-bottom:5px;}
+  .field-label-row label{margin-bottom:0;}
+  .add-parada-btn, .remove-parada-btn{
+    border:1px solid var(--border);
+    background:#fff;
+    border-radius:var(--radius);
+    font-family:'Inter',sans-serif;
+    font-weight:600;
+    cursor:pointer;
+    color:var(--ink);
+  }
+  .add-parada-btn{font-size:11px; padding:3px 9px; text-transform:uppercase; letter-spacing:0.03em;}
+  .add-parada-btn:hover{border-color:var(--accent); color:var(--accent-ink); background:#FFF7EA;}
+  .remove-parada-btn{font-size:14px; line-height:1; padding:2px 8px; color:var(--ink-soft);}
+  .remove-parada-btn:hover{border-color:var(--danger); color:var(--danger);}
   .row2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
   .hint{font-size:12px; color:var(--ink-soft); margin-top:4px;}
 
@@ -694,8 +709,12 @@
         <input id="ind-origen" type="text" value="Santiago" autocomplete="off">
         <div id="ind-origen-list" class="autocomplete-list"></div>
       </div>
+      <div id="ind-paradas-list"></div>
       <div class="field autocomplete">
-        <label for="ind-destino">Destino</label>
+        <div class="field-label-row">
+          <label for="ind-destino">Destino</label>
+          <button type="button" id="btn-add-parada" class="add-parada-btn">+ Parada</button>
+        </div>
         <input id="ind-destino" type="text" placeholder="Ej: La Serena" autocomplete="off">
         <div id="ind-destino-list" class="autocomplete-list"></div>
       </div>
@@ -943,7 +962,7 @@ let indMap = null;
 let indTileLayer = null;
 let indMapPolyline = null;
 let indMapMarkers = [];
-let lastRouteCoords = null;
+let lastRouteInfo = null;
 let lastRouteKey = null;
 
 // Base de datos de peajes Chile 2026 (MOP) - nodo x categoría de vehículo, geolocalizado
@@ -1001,42 +1020,39 @@ function decodePolyline(str){
   return coords;
 }
 
-// Devuelve {distanceKm, coords:[[lat,lon],...]} usando la geometría de la ruta (polyline, liviano y confiable en rutas largas)
-async function fetchRouteInfo(origenTxt, destinoTxt){
-  const [o, d] = await Promise.all([geocode(origenTxt), geocode(destinoTxt)]);
-  if(!o) throw new Error(`No se encontró "${origenTxt}"`);
-  if(!d) throw new Error(`No se encontró "${destinoTxt}"`);
-  const url = `https://router.project-osrm.org/route/v1/driving/${o.lon},${o.lat};${d.lon},${d.lat}?overview=full`;
+// Devuelve {distanceKm, coords:[[lat,lon],...], waypoints:[{lat,lon,label},...]} usando la geometría de la ruta
+// (polyline, liviano y confiable en rutas largas). waypointTexts: array ordenado [origen, ...paradas, destino].
+async function fetchRouteInfo(waypointTexts){
+  const geocoded = await Promise.all(waypointTexts.map(t=>geocode(t)));
+  const missingIdx = geocoded.findIndex(g=>!g);
+  if(missingIdx !== -1) throw new Error(`No se encontró "${waypointTexts[missingIdx]}"`);
+  const coordsParam = geocoded.map(g=>`${g.lon},${g.lat}`).join(';');
+  const url = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full`;
   const resp = await fetch(url);
   if(!resp.ok) throw new Error('routing (' + resp.status + ')');
   const data = await resp.json();
   if(!data.routes || !data.routes.length) throw new Error('Sin ruta disponible');
   const route = data.routes[0];
   const coords = decodePolyline(route.geometry);
-  return {distanceKm: route.distance/1000, coords};
-}
-
-// Mantener compatibilidad simple cuando solo se necesita el km
-async function routeDistanceKm(origenTxt, destinoTxt){
-  const info = await fetchRouteInfo(origenTxt, destinoTxt);
-  return info.distanceKm;
+  const waypoints = geocoded.map((g,i)=>({lat:g.lat, lon:g.lon, label:waypointTexts[i]}));
+  return {distanceKm: route.distance/1000, coords, waypoints};
 }
 
 function sleep(ms){ return new Promise(res=>setTimeout(res, ms)); }
 
 // ---------------- MAPA DE RUTA ----------------
-function routeKey(origenTxt, destinoTxt){
-  return (origenTxt.trim()+'|'+destinoTxt.trim()).toLowerCase();
+function routeKey(waypointTexts){
+  return waypointTexts.map(t=>t.trim().toLowerCase()).join('|');
 }
 
-// Reutiliza la ruta ya calculada si origen/destino no cambiaron; si no, la pide de nuevo.
-async function ensureRouteCoords(origenTxt, destinoTxt){
-  const key = routeKey(origenTxt, destinoTxt);
-  if(lastRouteCoords && lastRouteKey === key) return lastRouteCoords;
-  const info = await fetchRouteInfo(origenTxt, destinoTxt);
-  lastRouteCoords = info.coords;
+// Reutiliza la ruta ya calculada si los puntos no cambiaron; si no, la pide de nuevo.
+async function ensureRouteInfo(waypointTexts){
+  const key = routeKey(waypointTexts);
+  if(lastRouteInfo && lastRouteKey === key) return lastRouteInfo;
+  const info = await fetchRouteInfo(waypointTexts);
+  lastRouteInfo = info;
   lastRouteKey = key;
-  return info.coords;
+  return info;
 }
 
 // Control Leaflet para volver a centrar la ruta tras hacer zoom/pan manual.
@@ -1055,9 +1071,19 @@ const MapResetControl = L.Control.extend({
   }
 });
 
-// Dibuja/actualiza el mapa Leaflet interactivo (zoom, arrastre) con la polilínea de la ruta.
+const startIcon = L.divIcon({className:'', html:'<div style="background:#1C2024;width:14px;height:14px;border-radius:50%;border:3px solid #F5A623;"></div>', iconSize:[14,14]});
+const endIcon = L.divIcon({className:'', html:'<div style="background:#2E6E7E;width:14px;height:14px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #2E6E7E;"></div>', iconSize:[14,14]});
+const stopIcon = L.divIcon({className:'', html:'<div style="background:#F5A623;width:11px;height:11px;border-radius:50%;border:2px solid #1C2024;"></div>', iconSize:[11,11]});
+function iconForWaypoint(i, total){
+  if(i === 0) return startIcon;
+  if(i === total-1) return endIcon;
+  return stopIcon;
+}
+
+// Dibuja/actualiza el mapa Leaflet interactivo (zoom, arrastre) con la polilínea real de la ruta y un marcador
+// por punto (origen, paradas intermedias y destino). waypoints: [{lat,lon,label}, ...] en orden de recorrido.
 // Devuelve una promesa que se resuelve cuando las tiles visibles terminaron de cargar (o tras un timeout de respaldo).
-function renderRouteMap(coords, origenTxt, destinoTxt){
+function renderRouteMap(coords, waypoints){
   const mapDiv = document.getElementById('ind-map');
   mapDiv.style.display = 'block';
   const mapHint = document.getElementById('ind-map-hint');
@@ -1084,10 +1110,10 @@ function renderRouteMap(coords, origenTxt, destinoTxt){
   const latlngs = coords.map(([lat,lon])=>[lat,lon]);
   indMapPolyline = L.polyline(latlngs, {color:'#F5A623', weight:5, opacity:0.95, lineCap:'round'}).addTo(indMap);
 
-  const startIcon = L.divIcon({className:'', html:'<div style="background:#1C2024;width:14px;height:14px;border-radius:50%;border:3px solid #F5A623;"></div>', iconSize:[14,14]});
-  const endIcon = L.divIcon({className:'', html:'<div style="background:#2E6E7E;width:14px;height:14px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #2E6E7E;"></div>', iconSize:[14,14]});
-  indMapMarkers.push(L.marker(latlngs[0], {icon:startIcon}).addTo(indMap).bindTooltip(origenTxt));
-  indMapMarkers.push(L.marker(latlngs[latlngs.length-1], {icon:endIcon}).addTo(indMap).bindTooltip(destinoTxt));
+  waypoints.forEach((wp,i)=>{
+    const icon = iconForWaypoint(i, waypoints.length);
+    indMapMarkers.push(L.marker([wp.lat, wp.lon], {icon}).addTo(indMap).bindTooltip(wp.label));
+  });
 
   indMap.invalidateSize();
   indMap.fitBounds(indMapPolyline.getBounds(), {padding:[24,24]});
@@ -1100,22 +1126,31 @@ function renderRouteMap(coords, origenTxt, destinoTxt){
   });
 }
 
-// Convierte el div del mapa a imagen para incrustarlo en el PDF. Devuelve null si falla (no bloquea la cotización).
+// Convierte el div del mapa a imagen para incrustarlo en el PDF. Muestra SOLO los puntos (origen, paradas y destino),
+// sin el trazado real de calles: para una imagen chica dentro del PDF, la línea detallada se ve recargada/confusa;
+// el mapa interactivo en pantalla sigue mostrando la ruta real completa. Devuelve null si falla (no bloquea la cotización).
 function captureMapImage(){
   const mapDiv = document.getElementById('ind-map');
   if(!indMap || mapDiv.style.display === 'none') return Promise.resolve(null);
-  // Oculta los botones de zoom/centrar (no la atribución del mapa, que debe permanecer visible) para la imagen del PDF.
   const topControls = mapDiv.querySelectorAll('.leaflet-top');
   topControls.forEach(el=>{ el.dataset.prevDisplay = el.style.display; el.style.display = 'none'; });
-  return html2canvas(mapDiv, {useCORS:true, logging:false}).then(canvas=>{
+  const hadLine = indMapPolyline && indMap.hasLayer(indMapPolyline);
+  if(hadLine) indMap.removeLayer(indMapPolyline);
+
+  const restore = ()=>{
     topControls.forEach(el=>{ el.style.display = el.dataset.prevDisplay || ''; });
+    if(hadLine) indMapPolyline.addTo(indMap);
+  };
+
+  return html2canvas(mapDiv, {useCORS:true, logging:false}).then(canvas=>{
+    restore();
     return {
       dataUrl: canvas.toDataURL('image/jpeg', 0.85),
       width: canvas.width,
       height: canvas.height
     };
   }).catch(()=>{
-    topControls.forEach(el=>{ el.style.display = el.dataset.prevDisplay || ''; });
+    restore();
     return null;
   });
 }
@@ -1286,13 +1321,56 @@ function updateClientInfo(){
 }
 document.getElementById('ind-cliente').addEventListener('change', updateClientInfo);
 
+// ---------------- PARADAS INTERMEDIAS ----------------
+let paradaCounter = 0;
+
+function getParadaTexts(){
+  return Array.from(document.querySelectorAll('#ind-paradas-list input[type=text]')).map(i=>i.value.trim()).filter(Boolean);
+}
+
+function renumberParadas(){
+  document.querySelectorAll('#ind-paradas-list .parada-row').forEach((row, i)=>{
+    row.querySelector('.parada-label').textContent = `Parada ${i+1}`;
+  });
+}
+
+function addParadaRow(){
+  paradaCounter++;
+  const id = `ind-parada-${paradaCounter}`;
+  const row = document.createElement('div');
+  row.className = 'field autocomplete parada-row';
+  row.innerHTML = `
+    <div class="field-label-row">
+      <label for="${id}" class="parada-label">Parada</label>
+      <button type="button" class="remove-parada-btn" title="Quitar parada">&times;</button>
+    </div>
+    <input id="${id}" type="text" placeholder="Dirección o comuna intermedia" autocomplete="off">
+    <div id="${id}-list" class="autocomplete-list"></div>
+  `;
+  document.getElementById('ind-paradas-list').appendChild(row);
+  setupAutocomplete(id, `${id}-list`);
+  document.getElementById(id).addEventListener('input', updateMapsLink);
+  row.querySelector('.remove-parada-btn').addEventListener('click', ()=>{
+    row.remove();
+    renumberParadas();
+    updateMapsLink();
+  });
+  renumberParadas();
+  return row;
+}
+
+document.getElementById('btn-add-parada').addEventListener('click', ()=> addParadaRow());
+
 // ---------------- GOOGLE MAPS LINK ----------------
 function updateMapsLink(){
   const o = document.getElementById('ind-origen').value.trim();
   const d = document.getElementById('ind-destino').value.trim();
+  const paradas = getParadaTexts();
   const link = document.getElementById('ind-maps-link');
   if(o && d){
-    link.href = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}&travelmode=driving`;
+    let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(o)}&destination=${encodeURIComponent(d)}&travelmode=driving`;
+    if(paradas.length) url += `&waypoints=${paradas.map(encodeURIComponent).join('%7C')}`;
+    link.href = url;
   } else {
     link.href = '#';
   }
@@ -1337,6 +1415,8 @@ function updateTollSum(candidates){
 document.getElementById('btn-auto-distancia').addEventListener('click', async ()=>{
   const origen = document.getElementById('ind-origen').value.trim();
   const destino = document.getElementById('ind-destino').value.trim();
+  const paradas = getParadaTexts();
+  const waypointTexts = [origen, ...paradas, destino];
   const status = document.getElementById('ind-distancia-status');
   const btn = document.getElementById('btn-auto-distancia');
   const truckName = document.getElementById('ind-camion').value;
@@ -1349,10 +1429,10 @@ document.getElementById('btn-auto-distancia').addEventListener('click', async ()
   status.textContent = 'Calculando ruta...';
   document.getElementById('ind-peajes-card').style.display = 'none';
   try{
-    const info = await fetchRouteInfo(origen, destino);
-    lastRouteCoords = info.coords;
-    lastRouteKey = routeKey(origen, destino);
-    renderRouteMap(info.coords, origen, destino);
+    const info = await fetchRouteInfo(waypointTexts);
+    lastRouteInfo = info;
+    lastRouteKey = routeKey(waypointTexts);
+    renderRouteMap(info.coords, info.waypoints);
     document.getElementById('ind-distancia').value = info.distanceKm.toFixed(1);
     let msg = `Ruta por carretera: ${info.distanceKm.toFixed(1)} km (OpenStreetMap/OSRM), ${info.coords.length} puntos de trazado.`;
     if(truck){
@@ -1413,8 +1493,9 @@ document.getElementById('btn-calcular').addEventListener('click', async ()=>{
 
   const r = calcQuote({distanciaKm, viajes, truck, precioDiesel, margenPct, peaje, idaVuelta, ivaPct});
 
-  document.getElementById('ind-route-sign').innerHTML =
-    `${document.getElementById('ind-origen').value || '—'} <span class="arrow">→</span> ${document.getElementById('ind-destino').value || '—'}`;
+  const paradaTxts = getParadaTexts();
+  const routeSteps = [document.getElementById('ind-origen').value || '—', ...paradaTxts, document.getElementById('ind-destino').value || '—'];
+  document.getElementById('ind-route-sign').innerHTML = routeSteps.map(escapeHtml).join(' <span class="arrow">→</span> ');
 
   document.getElementById('ind-breakdown').innerHTML = `
     <div class="breakdown-line"><span>Camión</span><span class="val">${truck.name}</span></div>
@@ -1448,6 +1529,7 @@ document.getElementById('btn-calcular').addEventListener('click', async ()=>{
     cliente: getSelectedClient(),
     origen: document.getElementById('ind-origen').value.trim() || '—',
     destino: document.getElementById('ind-destino').value.trim() || '—',
+    paradas: paradaTxts,
     distanciaKm, viajes, idaVuelta,
     truck, margenPct, ivaPct,
     r,
@@ -1459,8 +1541,9 @@ document.getElementById('btn-calcular').addEventListener('click', async ()=>{
   const destinoTxt = document.getElementById('ind-destino').value.trim();
   if(origenTxt && destinoTxt){
     try{
-      const coords = await ensureRouteCoords(origenTxt, destinoTxt);
-      await renderRouteMap(coords, origenTxt, destinoTxt);
+      const waypointTexts = [origenTxt, ...paradaTxts, destinoTxt];
+      const info = await ensureRouteInfo(waypointTexts);
+      await renderRouteMap(info.coords, info.waypoints);
       lastQuote.mapImage = await captureMapImage();
     }catch(err){
       document.getElementById('ind-map').style.display = 'none';
@@ -1524,28 +1607,30 @@ function generatePDF(q){
   }
   y += 4;
 
-  // Ruta
+  // Ruta (tabla): origen, cada parada intermedia, destino, camión, distancia y viajes
   doc.setFont('helvetica','bold');
   doc.setFontSize(12);
   doc.text('Ruta', marginX, y);
   y += 6;
-  doc.setFont('helvetica','normal');
-  doc.setFontSize(10);
-  doc.text(`${q.origen}  ->  ${q.destino}`, marginX, y); y += 5;
-  doc.text(`Camión: ${q.truck.name}`, marginX, y); y += 5;
-  doc.text(`Distancia: ${q.distanciaKm} km (${q.idaVuelta?'ida y vuelta':'solo ida'})  ·  Viajes: ${q.viajes}`, marginX, y); y += 9;
 
-  // Mapa de la ruta (si se pudo capturar)
-  if(q.mapImage){
-    const imgW = rightX - marginX;
-    const imgH = imgW * (q.mapImage.height / q.mapImage.width);
-    if(y + imgH > 260){ doc.addPage(); y = 20; }
-    doc.addImage(q.mapImage.dataUrl, 'JPEG', marginX, y, imgW, imgH);
-    doc.setDrawColor(212,214,218);
-    doc.setLineWidth(0.2);
-    doc.rect(marginX, y, imgW, imgH);
-    y += imgH + 9;
-  }
+  const paradas = q.paradas || [];
+  const rutaRows = [
+    ['Origen', q.origen],
+    ...paradas.map((p,i)=>[`Parada ${i+1}`, p]),
+    ['Destino', q.destino],
+    ['Camión', q.truck.name],
+    ['Distancia', `${q.distanciaKm} km (${q.idaVuelta?'ida y vuelta':'solo ida'})`],
+    ['Viajes', String(q.viajes)],
+  ];
+  doc.autoTable({
+    startY: y,
+    margin: {left: marginX, right: marginX},
+    body: rutaRows,
+    theme: 'plain',
+    styles: {fontSize:10, cellPadding:2},
+    columnStyles: {0:{fontStyle:'bold', cellWidth:32}, 1:{}}
+  });
+  y = doc.lastAutoTable.finalY + 8;
 
   // Desglose
   const rows = [
@@ -1585,6 +1670,23 @@ function generatePDF(q){
   doc.setFontSize(8);
   doc.setTextColor(86,93,102);
   doc.text('Cotización generada por Cotizador de Traslados. Valores referenciales, sujetos a confirmación de ruta y peajes.', marginX, finalY);
+  finalY += 8;
+
+  // Mapa de referencia (al final): solo los puntos de la ruta (origen, paradas y destino), sin el trazado de calles.
+  if(q.mapImage){
+    const imgW = rightX - marginX;
+    const imgH = imgW * (q.mapImage.height / q.mapImage.width);
+    if(finalY + imgH > 280){ doc.addPage(); finalY = 20; }
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(10);
+    doc.setTextColor(28,32,36);
+    doc.text('Puntos de la ruta', marginX, finalY);
+    finalY += 5;
+    doc.addImage(q.mapImage.dataUrl, 'JPEG', marginX, finalY, imgW, imgH);
+    doc.setDrawColor(212,214,218);
+    doc.setLineWidth(0.2);
+    doc.rect(marginX, finalY, imgW, imgH);
+  }
 
   const clienteSlug = q.cliente ? q.cliente.name.trim().replace(/[^a-z0-9]+/gi,'_').toLowerCase() : 'generica';
   doc.save(`cotizacion_${clienteSlug}_${Date.now()}.pdf`);
@@ -1730,7 +1832,7 @@ document.getElementById('btn-auto-distancias-lote').addEventListener('click', as
     const r = pendientes[i];
     status.textContent = `Calculando ${i+1}/${pendientes.length}: ${r.origen} → ${r.destino}...`;
     try{
-      const info = await fetchRouteInfo(r.origen, r.destino);
+      const info = await fetchRouteInfo([r.origen, r.destino]);
       if(!r.distanciaKm || r.distanciaKm<=0) r.distanciaKm = Math.round(info.distanceKm*10)/10;
       if(!r.peaje || r.peaje<=0){
         const truck = trucks.find(t=>t.name.toLowerCase()===r.tipoCamion.toLowerCase());
